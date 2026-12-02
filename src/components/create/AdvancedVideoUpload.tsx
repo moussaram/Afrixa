@@ -50,7 +50,14 @@ export const AdvancedVideoUpload = () => {
       toast.error('Taille maximale: 500MB');
       return;
     }
-    const info = await getVideoMetadata(selected);
+    let info: { duration: number; resolution: string };
+    try {
+      info = await getVideoMetadata(selected);
+    } catch (error) {
+      console.error('Unable to read selected video metadata', error);
+      toast.error('Impossible de lire cette vidéo. Essayez un autre fichier.');
+      return;
+    }
     if (info.duration < 15 || info.duration > 600) {
       toast.error('Duree acceptee: 15 secondes a 10 minutes');
       return;
@@ -140,7 +147,11 @@ export const AdvancedVideoUpload = () => {
             <Upload className="mb-5 h-12 w-12 text-primary" />
             <span className="text-lg font-black">Importer depuis la galerie</span>
             <span className="mt-2 text-sm text-muted-foreground">MP4/MOV, 15 sec a 10 min, max 500MB</span>
-            <input className="hidden" type="file" accept="video/mp4,video/quicktime" onChange={e => chooseFile(e.target.files?.[0])} />
+            <input className="hidden" type="file" accept="video/mp4,video/quicktime" onChange={e => {
+              const selected = e.target.files?.[0];
+              e.target.value = '';
+              void chooseFile(selected);
+            }} />
             {file && <span className="mt-4 text-sm font-bold text-primary">{file.name}</span>}
           </label>
         )}
