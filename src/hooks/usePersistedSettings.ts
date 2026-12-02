@@ -39,8 +39,9 @@ export const usePersistedSettings = (
     }
 
     setHydrated(false);
-    void supabase.from('user_settings').select('settings').eq('user_id', userId).maybeSingle()
-      .then(({ data, error }) => {
+    void Promise.resolve(
+      supabase.from('user_settings').select('settings').eq('user_id', userId).maybeSingle()
+    ).then(({ data, error }) => {
         if (!active) return;
         if (error) {
           console.error('Could not load user settings', error);
