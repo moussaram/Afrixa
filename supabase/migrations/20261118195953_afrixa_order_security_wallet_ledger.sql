@@ -151,3 +151,11 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.enforce_order_checkout_integrity() FROM PUBLIC, anon, authenticated;
+
+-- Attach the integrity guard to order writes. Without this trigger the function
+-- would exist but would never enforce the transition and checkout rules.
+DROP TRIGGER IF EXISTS enforce_order_checkout_integrity ON public.orders;
+CREATE TRIGGER enforce_order_checkout_integrity
+  BEFORE INSERT OR UPDATE ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_order_checkout_integrity();
+
