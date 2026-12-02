@@ -1,6 +1,8 @@
 apply plugin: 'com.android.application'
 
 def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def afrixaVersionCode = (System.getenv('AFRIXA_VERSION_CODE') ?: '1').toInteger()
+def afrixaVersionName = System.getenv('AFRIXA_VERSION_NAME') ?: '1.0'
 
 android {
     namespace = "app.afrixa.mobile"
@@ -9,8 +11,8 @@ android {
         applicationId "app.afrixa.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode (System.getenv('AFRIXA_VERSION_CODE') ?: '1').toInteger()
-        versionName System.getenv('AFRIXA_VERSION_NAME') ?: "1.0"
+        versionCode = afrixaVersionCode
+        versionName = afrixaVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
