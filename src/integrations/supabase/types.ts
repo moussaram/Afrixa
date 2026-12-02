@@ -14,6 +14,60 @@ export type Database = {
   }
   public: {
     Tables: {
+      banned_words: {
+        Row: { id: string; word: string; language: string | null; severity: string | null }
+        Insert: { id?: string; word: string; language?: string | null; severity?: string | null }
+        Update: { id?: string; word?: string; language?: string | null; severity?: string | null }
+        Relationships: []
+      }
+      user_blocks: {
+        Row: { id: string; blocker_id: string | null; blocked_id: string | null; created_at: string | null }
+        Insert: { id?: string; blocker_id?: string | null; blocked_id?: string | null; created_at?: string | null }
+        Update: { id?: string; blocker_id?: string | null; blocked_id?: string | null; created_at?: string | null }
+        Relationships: []
+      }
+      moderation_actions: {
+        Row: {
+          id: string
+          user_id: string | null
+          action_type: string
+          reason: string
+          content_type: string | null
+          content_id: string | null
+          admin_id: string | null
+          expires_at: string | null
+          is_active: boolean | null
+          created_at: string | null
+          source_report_id: string | null
+        }
+        Insert: {
+          id?: string
+          user_id?: string | null
+          action_type: string
+          reason: string
+          content_type?: string | null
+          content_id?: string | null
+          admin_id?: string | null
+          expires_at?: string | null
+          is_active?: boolean | null
+          created_at?: string | null
+          source_report_id?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string | null
+          action_type?: string
+          reason?: string
+          content_type?: string | null
+          content_id?: string | null
+          admin_id?: string | null
+          expires_at?: string | null
+          is_active?: boolean | null
+          created_at?: string | null
+          source_report_id?: string | null
+        }
+        Relationships: []
+      }
       live_sessions: {
         Row: {
           agora_channel: string
