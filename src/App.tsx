@@ -85,7 +85,12 @@ const AppContent = () => {
 
   return (
     <>
-      <Suspense fallback={null}>
+      <Suspense fallback={
+        <div className="flex min-h-[60vh] items-center justify-center gap-3 px-4" role="status" aria-live="polite">
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+          <span className="text-sm text-muted-foreground">Chargement de la page…</span>
+        </div>
+      }>
         <Routes>
           {/* Auth routes */}
           <Route path="/auth/login" element={<Login />} />
