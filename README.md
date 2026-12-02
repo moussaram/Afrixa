@@ -156,3 +156,8 @@ La bannière est masquée dans l'application native Afrixa et peut être fermée
 ### Mise à jour Android
 
 Chaque nouvelle version doit utiliser le même `applicationId` (`app.afrixa.mobile`), la même clé de signature et un `versionCode` supérieur. Le workflow utilise le numéro d'exécution GitHub comme `versionCode` et le tag comme `versionName`. Android demandera à l'utilisateur de confirmer l'installation de la mise à jour téléchargée.
+
+
+### Test initial APK build
+
+Le workflow Android se déclenche automatiquement sur un push de cette branche et sur les pull requests vers `main`. Il produit un APK debug en artifact GitHub Actions, sans nécessiter les secrets de signature Release. Télécharger l'artifact `Afrixa-debug-<commit>` depuis le run pour installer et tester sur un appareil Android. Les tests d'installation et de mise à jour sur appareil réel nécessitent ensuite un APK Release signé avec la clé persistante.
