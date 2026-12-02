@@ -123,11 +123,18 @@ cd android
 ./gradlew assembleDebug
 ```
 
-Le fichier de test est généré dans `android/app/build/outputs/apk/debug/app-debug.apk`. Il est destiné aux tests et n'est pas le fichier à distribuer comme mise à jour publique.
+Le workflow prépare aussi les icônes natives à partir de `public/afrixa-icon.png` (image carrée d'au moins 1024 × 1024 px) avec `@capacitor/assets`. Le fichier de test est généré dans `android/app/build/outputs/apk/debug/app-debug.apk`. Il est destiné aux tests et n'est pas le fichier à distribuer comme mise à jour publique.
 
 ### Publier une version Android signée
 
-Créer une clé de signature Android une seule fois et la sauvegarder hors du dépôt. Configurer les secrets GitHub suivants dans Settings → Secrets and variables → Actions :
+Créer une clé de signature Android une seule fois et la sauvegarder hors du dépôt (ne jamais la régénérer pour les mises à jour) :
+
+```sh
+keytool -genkeypair -v -keystore afrixa-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias afrixa
+base64 -w 0 afrixa-release.jks
+```
+
+Copier la sortie Base64 dans `ANDROID_KEYSTORE_BASE64`, puis configurer les secrets GitHub suivants dans Settings → Secrets and variables → Actions :
 
 - `ANDROID_KEYSTORE_BASE64` : fichier keystore encodé en Base64
 - `ANDROID_KEYSTORE_PASSWORD`
