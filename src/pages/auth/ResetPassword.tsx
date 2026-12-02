@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { getAuthErrorMessage } from '@/lib/auth-errors';
 
 const ResetPassword = () => {
   const navigate = useNavigate();
@@ -35,9 +36,11 @@ const ResetPassword = () => {
     setLoading(true);
     try {
       const { error } = await supabase.auth.updateUser({ password });
-      if (error) { toast.error('Erreur de mise à jour'); return; }
+      if (error) { toast.error(getAuthErrorMessage(error, 'Impossible de modifier le mot de passe.')); return; }
       toast.success('Mot de passe mis à jour avec succès !');
       navigate('/');
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error, 'Erreur inattendue pendant la modification du mot de passe.'));
     } finally {
       setLoading(false);
     }
