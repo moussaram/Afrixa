@@ -107,3 +107,45 @@ npm run preview
 - Les clés secrètes ne sont jamais exposées dans le client.
 - Les tables Supabase utilisent RLS.
 - L'interface reste en français et les prix locaux sont affichés en FCFA.
+
+
+## Application Android (APK)
+
+Le projet Android Capacitor est versionné dans `android/` avec l'identifiant permanent `app.afrixa.mobile`. Le nom affiché est `Afrixa`. Ne pas modifier l'identifiant de package après publication : les mises à jour doivent conserver le même package et la même clé de signature.
+
+### Générer et tester un APK de debug
+
+```sh
+npm ci
+npm run build
+npx cap sync android
+cd android
+./gradlew assembleDebug
+```
+
+Le fichier de test est généré dans `android/app/build/outputs/apk/debug/app-debug.apk`. Il est destiné aux tests et n'est pas le fichier à distribuer comme mise à jour publique.
+
+### Publier une version Android signée
+
+Créer une clé de signature Android une seule fois et la sauvegarder hors du dépôt. Configurer les secrets GitHub suivants dans Settings → Secrets and variables → Actions :
+
+- `ANDROID_KEYSTORE_BASE64` : fichier keystore encodé en Base64
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+Ne jamais committer le keystore, ses mots de passe ou un fichier `.jks` dans Git.
+
+Après configuration des secrets, créer et pousser un tag de version, par exemple `v1.0.0`. Le workflow `.github/workflows/android-apk.yml` compile l'application, signe `Afrixa.apk`, calcule son SHA-256 et publie le fichier dans GitHub Releases. Les builds de pull request produisent uniquement un APK debug en artifact temporaire.
+
+### Téléchargement depuis le site
+
+Sur les navigateurs Android, le site vérifie la dernière GitHub Release publique. Si celle-ci contient `Afrixa.apk`, une bannière de téléchargement apparaît. Le lien stable utilisé est :
+
+`https://github.com/moussaram/Afrixa/releases/latest/download/Afrixa.apk`
+
+La bannière est masquée dans l'application native Afrixa et peut être fermée par l'utilisateur. Une nouvelle version GitHub Release réaffiche la bannière.
+
+### Mise à jour Android
+
+Chaque nouvelle version doit utiliser le même `applicationId` (`app.afrixa.mobile`), la même clé de signature et un `versionCode` supérieur. Le workflow utilise le numéro d'exécution GitHub comme `versionCode` et le tag comme `versionName`. Android demandera à l'utilisateur de confirmer l'installation de la mise à jour téléchargée.
