@@ -1,4 +1,4 @@
-import { useEffect, useState, ReactNode } from 'react';
+import { useEffect, useRef, useState, ReactNode } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { AuthContext, type Profile } from './auth';
@@ -47,13 +47,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(DEV_MODE ? mockSession : null);
   const [profile, setProfile] = useState<Profile | null>(DEV_MODE ? mockProfile : null);
   const [loading, setLoading] = useState(DEV_MODE ? false : true);
+  const profileRequestId = useRef(0);
 
   const fetchProfile = async (authUser: User) => {
-    const { data } = await supabase
+    const requestId = ++profileRequestId.current;
+    const { data, error } = await supabase
       .from('profiles')
       .select('*')
       .eq('user_id', authUser.id)
       .single();
+    if (requestId !== profileRequestId.current) return;
+    if (error && error.code !== 'PGRST116') {
+      console.error('Unable to load the authenticated user profile', error);
+    }
     setProfile(data ? {
       ...(data as Profile),
       mobile_verifie: !!authUser.phone_confirmed_at,
@@ -69,12 +75,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (DEV_MODE) return; // Skip auth listeners in dev mode
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        if (session?.user) {
-          await fetchProfile(session.user);
+      (_event, nextSession) => {
+        setSession(nextSession);
+        setUser(nextSession?.user ?? null);
+        if (nextSession?.user) {
+          // Run the profile query after the auth callback returns. Awaiting another
+          // Supabase request inside onAuthStateChange can deadlock the auth client.
+          const authUser = nextSession.user;
+          setTimeout(() => {
+            void fetchProfile(authUser).catch(error => {
+              console.error('Unable to load the authenticated user profile', error);
+            });
+          }, 0);
         } else {
+          profileRequestId.current += 1;
           setProfile(null);
         }
         setLoading(false);
@@ -85,7 +99,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        fetchProfile(session.user);
+        void fetchProfile(session.user).catch(error => {
+          console.error('Unable to load the authenticated user profile', error);
+        });
       }
       setLoading(false);
     });
