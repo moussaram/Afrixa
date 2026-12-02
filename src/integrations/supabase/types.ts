@@ -567,6 +567,42 @@ export type Database = {
         }
         Relationships: []
       }
+      seller_wallet_ledger: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: string
+          entry_type: string
+          id: string
+          idempotency_key: string
+          metadata: Json
+          order_id: string
+          seller_id: string
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          currency?: string
+          entry_type: string
+          id?: string
+          idempotency_key: string
+          metadata?: Json
+          order_id: string
+          seller_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: string
+          entry_type?: string
+          id?: string
+          idempotency_key?: string
+          metadata?: Json
+          order_id?: string
+          seller_id?: string
+        }
+        Relationships: []
+      }
       payment_transactions: {
         Row: {
           amount: number
