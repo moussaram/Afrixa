@@ -145,14 +145,20 @@ export const useChatMessages = (conversationId: string | undefined) => {
       setMessages(prev => [...prev, optimistic]);
 
       try {
-        const { error: e } = await supabase.from('messages').insert({
+        const { data: savedMessage, error: e } = await supabase.from('messages').insert({
           conversation_id: conversationId,
           sender_id: user.id,
           content,
           type,
           media_url: mediaUrl || null,
-        });
+        }).select('*').single();
         if (e) throw e;
+
+        // Replace the optimistic row even if the Realtime event is delayed or missed.
+        setMessages(prev => [
+          ...prev.filter(m => m.id !== optimistic.id && m.id !== savedMessage.id),
+          savedMessage,
+        ]);
         return true;
       } catch (sendError) {
         setMessages(prev => prev.filter(m => m.id !== optimistic.id));
