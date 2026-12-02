@@ -474,6 +474,10 @@ export type Database = {
       orders: {
         Row: {
           auto_confirm_date: string | null
+          buyer_confirmed_at: string | null
+          released_at: string | null
+          shipped_at: string | null
+          tracking_number: string | null
           buyer_id: string
           buyer_note: string | null
           buyer_phone: string | null
@@ -501,6 +505,10 @@ export type Database = {
         }
         Insert: {
           auto_confirm_date?: string | null
+          buyer_confirmed_at?: string | null
+          released_at?: string | null
+          shipped_at?: string | null
+          tracking_number?: string | null
           buyer_id: string
           buyer_note?: string | null
           buyer_phone?: string | null
@@ -528,6 +536,10 @@ export type Database = {
         }
         Update: {
           auto_confirm_date?: string | null
+          buyer_confirmed_at?: string | null
+          released_at?: string | null
+          shipped_at?: string | null
+          tracking_number?: string | null
           buyer_id?: string
           buyer_note?: string | null
           buyer_phone?: string | null
@@ -940,7 +952,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      open_marketplace_dispute: {
+        Args: { p_evidence: string; p_order_id: string; p_reason: string }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never
