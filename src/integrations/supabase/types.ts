@@ -14,6 +14,33 @@ export type Database = {
   }
   public: {
     Tables: {
+      user_fcm_tokens: {
+        Row: {
+          id: string
+          user_id: string
+          token: string
+          platform: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          token: string
+          platform?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          token?: string
+          platform?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       banned_words: {
         Row: { id: string; word: string; language: string | null; severity: string | null }
         Insert: { id?: string; word: string; language?: string | null; severity?: string | null }
