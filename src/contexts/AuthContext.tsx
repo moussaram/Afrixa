@@ -3,7 +3,8 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { AuthContext, type Profile } from './auth';
 
-const DEV_MODE = import.meta.env.DEV;
+// Mock authentication is opt-in so local development can exercise real Supabase Auth by default.
+const DEV_MODE = import.meta.env.DEV && import.meta.env.VITE_AUTH_MOCK === 'true';
 
 const mockUser = {
   id: 'mock-dev-user-001',
@@ -103,6 +104,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           console.error('Unable to load the authenticated user profile', error);
         });
       }
+      setLoading(false);
+    }).catch(error => {
+      console.error('Unable to restore the Supabase session', error);
+      setSession(null);
+      setUser(null);
+      setProfile(null);
       setLoading(false);
     });
 
