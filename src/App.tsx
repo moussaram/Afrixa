@@ -7,6 +7,7 @@ import { BottomNav } from "@/components/layout/BottomNav";
 import { SplashScreen } from "@/components/common/SplashScreen";
 import { OfflineBanner } from "@/components/common/OfflineBanner";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { DownloadApkBanner } from "@/components/DownloadApkBanner";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { useAuth } from "@/contexts/useAuth";
@@ -168,6 +169,7 @@ const App = () => {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <OfflineBanner />
+          <DownloadApkBanner />
           <Toaster />
           <Sonner />
           {!splashDone && <SplashScreen onFinish={() => setSplashDone(true)} />}
