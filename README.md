@@ -27,7 +27,7 @@ L'application démarre par défaut sur `http://localhost:8080/`.
 
 ## Variables d'environnement
 
-Copier `.env.example` vers `.env` et renseigner les variables `VITE_SUPABASE_*`. Ne jamais mettre de clé secrète dans le frontend ou dans une variable préfixée par `VITE_`.
+Copier `.env.example` vers `.env` et renseigner les variables `VITE_SUPABASE_*`. Ne jamais mettre de clé secrète dans le frontend ou dans une variable préfixée par `VITE_`. L'authentification réelle Supabase est utilisée en développement ; `VITE_AUTH_MOCK=true` active explicitement le compte fictif local et doit rester désactivé pour tester l'inscription, les OTP et les sessions réelles.
 
 Configurer dans les secrets Supabase Edge Functions :
 
