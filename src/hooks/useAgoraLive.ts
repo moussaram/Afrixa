@@ -34,13 +34,14 @@ export function useAgoraLive(sessionId: string | undefined, role: LiveRole) {
     if (!sessionId) return;
     let active = true;
     let renewTimer: number | undefined;
+    const remoteUsers = remoteUsersRef.current;
     const client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
     clientRef.current = client;
 
     const handlePublished = async (user: IAgoraRTCRemoteUser, mediaType: 'audio' | 'video') => {
       try {
         await client.subscribe(user, mediaType);
-        remoteUsersRef.current.set(String(user.uid), user);
+        remoteUsers.set(String(user.uid), user);
         if (mediaType === 'video' && videoElementRef.current) user.videoTrack?.play(videoElementRef.current);
         if (mediaType === 'audio') user.audioTrack?.play();
       } catch (subscribeError) {
@@ -53,15 +54,15 @@ export function useAgoraLive(sessionId: string | undefined, role: LiveRole) {
     const handleLeft = (user: IAgoraRTCRemoteUser) => {
       user.videoTrack?.stop();
       user.audioTrack?.stop();
-      remoteUsersRef.current.delete(String(user.uid));
-      if (role === 'publisher') setViewerCount(remoteUsersRef.current.size);
+      remoteUsers.delete(String(user.uid));
+      if (role === 'publisher') setViewerCount(remoteUsers.size);
     };
     client.on('user-published', handlePublished);
     client.on('user-unpublished', handleUnpublished);
     client.on('user-left', handleLeft);
     const handleJoined = (user: IAgoraRTCRemoteUser) => {
-      remoteUsersRef.current.set(String(user.uid), user);
-      if (role === 'publisher') setViewerCount(remoteUsersRef.current.size);
+      remoteUsers.set(String(user.uid), user);
+      if (role === 'publisher') setViewerCount(remoteUsers.size);
     };
     client.on('user-joined', handleJoined);
 
@@ -110,7 +111,7 @@ export function useAgoraLive(sessionId: string | undefined, role: LiveRole) {
       client.off('user-joined', handleJoined);
       tracksRef.current.forEach(track => { track.stop(); track.close(); });
       tracksRef.current = [];
-      remoteUsersRef.current.clear();
+      remoteUsers.clear();
       void client.leave();
       clientRef.current = null;
     };
