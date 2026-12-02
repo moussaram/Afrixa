@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import splashScreen from '@/assets/splash-screen.jpg';
 import { normalizeInternationalPhone } from '@/lib/phone';
+import { getAuthErrorMessage } from '@/lib/auth-errors';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -40,11 +41,13 @@ const Login = () => {
         error = res.error;
       }
       if (error) {
-        toast.error('Identifiants incorrects');
+        toast.error(getAuthErrorMessage(error, 'Impossible de vous connecter.'));
       } else {
         toast.success('Connexion réussie !');
         navigate('/');
       }
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error, 'Erreur inattendue pendant la connexion.'));
     } finally {
       setLoading(false);
     }
