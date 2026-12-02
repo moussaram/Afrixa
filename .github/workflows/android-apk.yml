@@ -1,6 +1,7 @@
 name: Afrixa Android APK
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
   push:
