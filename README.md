@@ -47,7 +47,21 @@ Appliquer les migrations de `supabase/migrations` avant de déployer les Edge Fu
 
 ## Vérification SMS (Supabase Auth + Twilio)
 
-L'inscription et la récupération par téléphone utilisent les OTP générés et vérifiés par Supabase Auth. Configurez le fournisseur SMS Twilio dans Supabase Dashboard → Authentication → Providers → Phone ; les identifiants Twilio restent dans cette configuration serveur et ne vont jamais dans les variables `VITE_*`. Activez la confirmation des numéros, définissez les limites d'envoi et activez CAPTCHA pour limiter les abus. Le code n'implémente pas de table OTP parallèle.
+L'inscription par téléphone, la vérification du numéro et la récupération par SMS utilisent Supabase Auth. Le frontend appelle uniquement `signUp`, `verifyOtp`, `resend` et `signInWithOtp` ; Supabase génère et vérifie les OTP, puis transmet les SMS au fournisseur configuré. Aucune table OTP maison ni aucun appel Twilio direct depuis le navigateur ne doivent être ajoutés.
+
+### Configuration obligatoire du projet Supabase hébergé
+
+1. Ouvrir Supabase Dashboard → Authentication → Providers → Phone et activer Phone.
+2. Choisir le fournisseur SMS **Twilio** (Programmable Messaging) et renseigner côté Supabase le Account SID, l'Auth Token et le Message Service SID configurés dans Twilio. Ne jamais copier ces secrets dans GitHub, le frontend, `.env` ou une variable `VITE_*`.
+3. Dans Twilio, créer un Messaging Service, y associer un expéditeur SMS autorisé et utiliser son SID dans Supabase. Vérifier que le compte Twilio est actif et que les destinations visées sont autorisées.
+4. Dans Twilio Console → Messaging → Settings → Geo Permissions, autoriser uniquement les pays réellement desservis par Afrixa. Vérifier les règles de destination et l'état du compte avant les essais internationaux.
+5. Dans Supabase, activer la confirmation des numéros de téléphone, choisir un OTP de 6 chiffres et une durée d'expiration adaptée. Le modèle SMS doit contenir `{{ .Code }}`, par exemple : `Votre code Afrixa est {{ .Code }}. Ne le partagez avec personne.`
+6. Régler les limites d'envoi et de vérification selon le trafic attendu, conserver le délai anti-renvoi côté interface et activer CAPTCHA pour limiter les abus et les coûts SMS.
+7. Enregistrer la configuration puis tester avec un numéro de test Supabase ou un numéro réel autorisé par Twilio. Vérifier les journaux Auth de Supabase et les logs Messaging de Twilio en cas d'échec.
+
+**Important :** Twilio Programmable Messaging et Twilio Verify sont deux intégrations différentes. Le code actuel est prévu pour le fournisseur SMS Twilio standard configuré dans Supabase. Ne sélectionnez pas Twilio Verify dans le tableau de bord sans adapter les identifiants et valider le mode de vérification correspondant. Supabase documente aussi Twilio Verify comme option dédiée aux OTP.
+
+Le code gère maintenant les erreurs courantes de fournisseur SMS non configuré, de fournisseur Phone désactivé, de quota/rate limit, de CAPTCHA, de code expiré et de connexion réseau. Les secrets Twilio restent exclusivement dans le tableau de bord Supabase.
 
 ## Vidéos (Cloudflare Stream)
 
