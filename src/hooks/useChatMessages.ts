@@ -23,9 +23,16 @@ export const useChatMessages = (conversationId: string | undefined) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const fetchRequestRef = useRef(0);
 
   const fetch = useCallback(async () => {
-    if (!conversationId) return;
+    if (!conversationId) {
+      setMessages([]);
+      setLoading(false);
+      return;
+    }
+
+    const requestId = ++fetchRequestRef.current;
     try {
       setError(null);
       const { data, error: e } = await supabase
@@ -35,18 +42,26 @@ export const useChatMessages = (conversationId: string | undefined) => {
         .eq('is_deleted', false)
         .order('created_at', { ascending: true });
       if (e) throw e;
+      if (fetchRequestRef.current !== requestId) return;
       setMessages(data || []);
     } catch (e) {
+      if (fetchRequestRef.current !== requestId) return;
       setError(e instanceof Error ? e.message : 'Erreur de chargement');
     } finally {
-      setLoading(false);
+      if (fetchRequestRef.current === requestId) setLoading(false);
     }
   }, [conversationId]);
 
   useEffect(() => {
     setMessages([]);
     setLoading(true);
-    fetch();
+    setError(null);
+    void fetch();
+
+    return () => {
+      // Ignore any response belonging to the conversation we just left.
+      fetchRequestRef.current += 1;
+    };
   }, [fetch]);
 
   // Realtime subscription
@@ -65,7 +80,7 @@ export const useChatMessages = (conversationId: string | undefined) => {
         (payload) => {
           const newMsg = payload.new as MessageRow;
           setMessages(prev => {
-            // replace optimistic if exists
+            // Replace the matching optimistic message when Realtime arrives first.
             const filtered = prev.filter(m => !(m._optimistic && m.content === newMsg.content && m.sender_id === newMsg.sender_id));
             if (filtered.some(m => m.id === newMsg.id)) return filtered;
             return [...filtered, newMsg];
@@ -92,7 +107,8 @@ export const useChatMessages = (conversationId: string | undefined) => {
       .subscribe();
     channelRef.current = channel;
     return () => {
-      supabase.removeChannel(channel);
+      if (channelRef.current === channel) channelRef.current = null;
+      void supabase.removeChannel(channel);
     };
   }, [conversationId]);
 
@@ -110,10 +126,11 @@ export const useChatMessages = (conversationId: string | undefined) => {
   }, [conversationId, user]);
 
   const sendMessage = useCallback(
-    async (content: string, type: string = 'text', mediaUrl?: string) => {
-      if (!user || !conversationId || !content.trim()) return;
+    async (content: string, type: string = 'text', mediaUrl?: string): Promise<boolean> => {
+      if (!user || !conversationId || !content.trim()) return false;
+
       const optimistic: MessageRow = {
-        id: `tmp-${Date.now()}`,
+        id: `tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         conversation_id: conversationId,
         sender_id: user.id,
         content,
@@ -127,16 +144,19 @@ export const useChatMessages = (conversationId: string | undefined) => {
       };
       setMessages(prev => [...prev, optimistic]);
 
-      const { error: e } = await supabase.from('messages').insert({
-        conversation_id: conversationId,
-        sender_id: user.id,
-        content,
-        type,
-        media_url: mediaUrl || null,
-      });
-      if (e) {
+      try {
+        const { error: e } = await supabase.from('messages').insert({
+          conversation_id: conversationId,
+          sender_id: user.id,
+          content,
+          type,
+          media_url: mediaUrl || null,
+        });
+        if (e) throw e;
+        return true;
+      } catch (sendError) {
         setMessages(prev => prev.filter(m => m.id !== optimistic.id));
-        setError(e.message);
+        throw sendError;
       }
     },
     [user, conversationId]
