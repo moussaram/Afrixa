@@ -35,6 +35,11 @@ jobs:
           java-version: '21'
       - name: Install dependencies
         run: npm ci
+      - name: Generate Afrixa Android icons
+        run: |
+          mkdir -p assets
+          cp public/afrixa-icon.png assets/icon.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#0F172A' --splashBackgroundColor '#0F172A'
       - name: Build web app and sync Capacitor
         run: |
           npm run build
@@ -78,15 +83,18 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::GitHub secret ${name/KEYSTORE_BASE64/ANDROID_KEYSTORE_BASE64} or another Android signing secret is missing."
-              exit 1
-            fi
-          done
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD in repository Actions secrets."
+            exit 1
+          fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/afrixa-release.jks"
       - name: Install dependencies
         run: npm ci
+      - name: Generate Afrixa Android icons
+        run: |
+          mkdir -p assets
+          cp public/afrixa-icon.png assets/icon.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#0F172A' --splashBackgroundColor '#0F172A'
       - name: Build web app and sync Capacitor
         run: |
           npm run build
