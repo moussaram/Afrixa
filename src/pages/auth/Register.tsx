@@ -8,6 +8,7 @@ import { africanCountries, type AfricanCountry } from '@/data/africanCountries';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatPhoneWithDialCode } from '@/lib/phone';
+import { getAuthErrorMessage } from '@/lib/auth-errors';
 
 // All dial codes from african countries + popular ones
 const DIAL_CODES = [
@@ -51,8 +52,8 @@ const Register = () => {
     date_naissance: '',
     lieu_naissance: '',
     profession: '',
-    dialCode: '+225',
-    dialFlag: '🇨🇮',
+    dialCode: '+229',
+    dialFlag: '🇧🇯',
     numero: '',
     password: '',
     confirmPassword: '',
@@ -125,7 +126,7 @@ const Register = () => {
         },
       });
       if (error) {
-        toast.error(error.message || 'Erreur envoi OTP');
+        toast.error(getAuthErrorMessage(error, 'Impossible d’envoyer le code SMS.'));
         return;
       }
       // Passer à l'OTP avec les données du formulaire
@@ -144,6 +145,8 @@ const Register = () => {
           mode: 'register'
         }
       });
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error, 'Erreur inattendue pendant l’inscription.'));
     } finally {
       setLoading(false);
     }

@@ -1,4 +1,4 @@
-import QRCode from 'qrcode.react';
+import { QRCodeSVG } from 'qrcode.react';
 import { Copy, Facebook, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { copyShareLink, shareTargets } from '@/lib/share';
@@ -27,7 +27,7 @@ export const VideoShareSheet = ({ url, title, allowDownload, onClose }: VideoSha
           <button className="rounded-2xl bg-muted p-3 text-center text-xs font-bold" onClick={() => copyShareLink(url)}><Copy className="mx-auto mb-1 h-4 w-4" />Copier</button>
         </div>
         <div className="mx-auto mt-5 w-fit rounded-2xl bg-white p-3">
-          <QRCode value={url} size={144} />
+          <QRCodeSVG value={url} size={144} />
         </div>
         {allowDownload && <Button className="mt-5 h-12 w-full rounded-2xl">Telecharger</Button>}
       </section>

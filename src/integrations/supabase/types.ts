@@ -14,6 +14,87 @@ export type Database = {
   }
   public: {
     Tables: {
+      user_fcm_tokens: {
+        Row: {
+          id: string
+          user_id: string
+          token: string
+          platform: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          token: string
+          platform?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          token?: string
+          platform?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      banned_words: {
+        Row: { id: string; word: string; language: string | null; severity: string | null }
+        Insert: { id?: string; word: string; language?: string | null; severity?: string | null }
+        Update: { id?: string; word?: string; language?: string | null; severity?: string | null }
+        Relationships: []
+      }
+      user_blocks: {
+        Row: { id: string; blocker_id: string | null; blocked_id: string | null; created_at: string | null }
+        Insert: { id?: string; blocker_id?: string | null; blocked_id?: string | null; created_at?: string | null }
+        Update: { id?: string; blocker_id?: string | null; blocked_id?: string | null; created_at?: string | null }
+        Relationships: []
+      }
+      moderation_actions: {
+        Row: {
+          id: string
+          user_id: string | null
+          action_type: string
+          reason: string
+          content_type: string | null
+          content_id: string | null
+          admin_id: string | null
+          expires_at: string | null
+          is_active: boolean | null
+          created_at: string | null
+          source_report_id: string | null
+        }
+        Insert: {
+          id?: string
+          user_id?: string | null
+          action_type: string
+          reason: string
+          content_type?: string | null
+          content_id?: string | null
+          admin_id?: string | null
+          expires_at?: string | null
+          is_active?: boolean | null
+          created_at?: string | null
+          source_report_id?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string | null
+          action_type?: string
+          reason?: string
+          content_type?: string | null
+          content_id?: string | null
+          admin_id?: string | null
+          expires_at?: string | null
+          is_active?: boolean | null
+          created_at?: string | null
+          source_report_id?: string | null
+        }
+        Relationships: []
+      }
       live_sessions: {
         Row: {
           agora_channel: string
@@ -393,6 +474,10 @@ export type Database = {
       orders: {
         Row: {
           auto_confirm_date: string | null
+          buyer_confirmed_at: string | null
+          released_at: string | null
+          shipped_at: string | null
+          tracking_number: string | null
           buyer_id: string
           buyer_note: string | null
           buyer_phone: string | null
@@ -420,6 +505,10 @@ export type Database = {
         }
         Insert: {
           auto_confirm_date?: string | null
+          buyer_confirmed_at?: string | null
+          released_at?: string | null
+          shipped_at?: string | null
+          tracking_number?: string | null
           buyer_id: string
           buyer_note?: string | null
           buyer_phone?: string | null
@@ -447,6 +536,10 @@ export type Database = {
         }
         Update: {
           auto_confirm_date?: string | null
+          buyer_confirmed_at?: string | null
+          released_at?: string | null
+          shipped_at?: string | null
+          tracking_number?: string | null
           buyer_id?: string
           buyer_note?: string | null
           buyer_phone?: string | null
@@ -471,6 +564,42 @@ export type Database = {
           total_price?: number
           unit_price?: number
           updated_at?: string
+        }
+        Relationships: []
+      }
+      seller_wallet_ledger: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: string
+          entry_type: string
+          id: string
+          idempotency_key: string
+          metadata: Json
+          order_id: string
+          seller_id: string
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          currency?: string
+          entry_type: string
+          id?: string
+          idempotency_key: string
+          metadata?: Json
+          order_id: string
+          seller_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: string
+          entry_type?: string
+          id?: string
+          idempotency_key?: string
+          metadata?: Json
+          order_id?: string
+          seller_id?: string
         }
         Relationships: []
       }
@@ -859,7 +988,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      open_marketplace_dispute: {
+        Args: { p_evidence: string; p_order_id: string; p_reason: string }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never

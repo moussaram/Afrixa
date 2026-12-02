@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { getAuthErrorMessage } from '@/lib/auth-errors';
 
 const RESEND_COOLDOWN = 60;
 
@@ -39,6 +40,8 @@ const VerifyOTP = () => {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const verifyInFlight = useRef(false);
+  const resendInFlight = useRef(false);
 
   useEffect(() => {
     if (!phone) navigate('/auth/login');
@@ -82,6 +85,8 @@ const VerifyOTP = () => {
   };
 
   const verifyCode = async (code: string) => {
+    if (verifyInFlight.current || code.length !== 6 || !phone) return;
+    verifyInFlight.current = true;
     setLoading(true);
     try {
       const { data, error } = await supabase.auth.verifyOtp({
@@ -91,9 +96,7 @@ const VerifyOTP = () => {
       });
 
       if (error) {
-        toast.error('Code incorrect ou expiré');
-        setOtp(['', '', '', '', '', '']);
-        inputRefs.current[0]?.focus();
+        toast.error(getAuthErrorMessage(error, 'Code incorrect ou expiré.'));
         return;
       }
 
@@ -130,7 +133,10 @@ const VerifyOTP = () => {
       }
 
       navigate('/');
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error, 'Impossible de vérifier le code SMS.'));
     } finally {
+      verifyInFlight.current = false;
       setLoading(false);
     }
   };
@@ -142,17 +148,22 @@ const VerifyOTP = () => {
   };
 
   const handleResend = async () => {
+    if (timer > 0 || resendInFlight.current || !phone) return;
+    resendInFlight.current = true;
     setResending(true);
     try {
       const { error } = mode === 'register'
         ? await supabase.auth.resend({ type: 'sms', phone })
         : await supabase.auth.signInWithOtp({ phone, options: { shouldCreateUser: false } });
-      if (error) { toast.error('Erreur de renvoi'); return; }
+      if (error) { toast.error(getAuthErrorMessage(error, 'Impossible de renvoyer le code SMS.')); return; }
       setTimer(RESEND_COOLDOWN);
       setOtp(['', '', '', '', '', '']);
       inputRefs.current[0]?.focus();
       toast.success('Nouveau code envoyé !');
+    } catch (error) {
+      toast.error(getAuthErrorMessage(error, 'Erreur inattendue pendant le renvoi du code.'));
     } finally {
+      resendInFlight.current = false;
       setResending(false);
     }
   };
@@ -231,7 +242,7 @@ const VerifyOTP = () => {
         {/* Resend */}
         <button
           onClick={handleResend}
-          disabled={timer > 0 || resending}
+          disabled={timer > 0 || resending || loading}
           className={cn(
             'flex items-center gap-2 text-sm font-medium transition-all',
             timer === 0 ? 'text-primary' : 'text-muted-foreground cursor-not-allowed'

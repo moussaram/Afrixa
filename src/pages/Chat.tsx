@@ -60,6 +60,7 @@ const Chat = () => {
   const [convError, setConvError] = useState<string | null>(null);
   const [convLoading, setConvLoading] = useState(true);
   const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const { messages, loading, error, sendMessage, deleteMessage, markAsRead } =
@@ -114,10 +115,22 @@ const Chat = () => {
 
   const handleSend = async () => {
     const text = input.trim();
-    if (!text) return;
-    setInput('');
-    setTyping(false);
-    await sendMessage(text, 'text');
+    if (!text || sending) return;
+    setSending(true);
+    try {
+      const sent = await sendMessage(text, 'text');
+      if (sent) {
+        setInput('');
+        setTyping(false);
+      } else {
+        toast({ title: 'Message non envoyé', description: 'Vérifiez votre connexion et réessayez.', variant: 'destructive' });
+      }
+    } catch (sendError) {
+      console.error('Unable to send chat message', sendError);
+      toast({ title: 'Message non envoyé', description: 'Vérifiez votre connexion et réessayez.', variant: 'destructive' });
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -324,7 +337,7 @@ const Chat = () => {
           <Button
             size="icon"
             className="flex-shrink-0 rounded-full gradient-primary"
-            disabled={!input.trim()}
+            disabled={!input.trim() || sending}
             onClick={handleSend}
           >
             <Send className="w-5 h-5" />

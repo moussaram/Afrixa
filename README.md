@@ -27,7 +27,7 @@ L'application démarre par défaut sur `http://localhost:8080/`.
 
 ## Variables d'environnement
 
-Copier `.env.example` vers `.env` et renseigner les variables `VITE_SUPABASE_*`. Ne jamais mettre de clé secrète dans le frontend ou dans une variable préfixée par `VITE_`.
+Copier `.env.example` vers `.env` et renseigner les variables `VITE_SUPABASE_*`. Ne jamais mettre de clé secrète dans le frontend ou dans une variable préfixée par `VITE_`. L'authentification réelle Supabase est utilisée en développement ; `VITE_AUTH_MOCK=true` active explicitement le compte fictif local et doit rester désactivé pour tester l'inscription, les OTP et les sessions réelles.
 
 Configurer dans les secrets Supabase Edge Functions :
 
@@ -47,7 +47,21 @@ Appliquer les migrations de `supabase/migrations` avant de déployer les Edge Fu
 
 ## Vérification SMS (Supabase Auth + Twilio)
 
-L'inscription et la récupération par téléphone utilisent les OTP générés et vérifiés par Supabase Auth. Configurez le fournisseur SMS Twilio dans Supabase Dashboard → Authentication → Providers → Phone ; les identifiants Twilio restent dans cette configuration serveur et ne vont jamais dans les variables `VITE_*`. Activez la confirmation des numéros, définissez les limites d'envoi et activez CAPTCHA pour limiter les abus. Le code n'implémente pas de table OTP parallèle.
+L'inscription par téléphone, la vérification du numéro et la récupération par SMS utilisent Supabase Auth. Le frontend appelle uniquement `signUp`, `verifyOtp`, `resend` et `signInWithOtp` ; Supabase génère et vérifie les OTP, puis transmet les SMS au fournisseur configuré. Aucune table OTP maison ni aucun appel Twilio direct depuis le navigateur ne doivent être ajoutés.
+
+### Configuration obligatoire du projet Supabase hébergé
+
+1. Ouvrir Supabase Dashboard → Authentication → Providers → Phone et activer Phone.
+2. Choisir le fournisseur SMS **Twilio** (Programmable Messaging) et renseigner côté Supabase le Account SID, l'Auth Token et le Message Service SID configurés dans Twilio. Ne jamais copier ces secrets dans GitHub, le frontend, `.env` ou une variable `VITE_*`.
+3. Dans Twilio, créer un Messaging Service, y associer un expéditeur SMS autorisé et utiliser son SID dans Supabase. Vérifier que le compte Twilio est actif et que les destinations visées sont autorisées.
+4. Dans Twilio Console → Messaging → Settings → Geo Permissions, autoriser uniquement les pays réellement desservis par Afrixa. Vérifier les règles de destination et l'état du compte avant les essais internationaux.
+5. Dans Supabase, activer la confirmation des numéros de téléphone, choisir un OTP de 6 chiffres et une durée d'expiration adaptée. Le modèle SMS doit contenir `{{ .Code }}`, par exemple : `Votre code Afrixa est {{ .Code }}. Ne le partagez avec personne.`
+6. Régler les limites d'envoi et de vérification selon le trafic attendu, conserver le délai anti-renvoi côté interface et activer CAPTCHA pour limiter les abus et les coûts SMS.
+7. Enregistrer la configuration puis tester avec un numéro de test Supabase ou un numéro réel autorisé par Twilio. Vérifier les journaux Auth de Supabase et les logs Messaging de Twilio en cas d'échec.
+
+**Important :** Twilio Programmable Messaging et Twilio Verify sont deux intégrations différentes. Le code actuel est prévu pour le fournisseur SMS Twilio standard configuré dans Supabase. Ne sélectionnez pas Twilio Verify dans le tableau de bord sans adapter les identifiants et valider le mode de vérification correspondant. Supabase documente aussi Twilio Verify comme option dédiée aux OTP.
+
+Le code gère maintenant les erreurs courantes de fournisseur SMS non configuré, de fournisseur Phone désactivé, de quota/rate limit, de CAPTCHA, de code expiré et de connexion réseau. Les secrets Twilio restent exclusivement dans le tableau de bord Supabase.
 
 ## Vidéos (Cloudflare Stream)
 
@@ -93,3 +107,57 @@ npm run preview
 - Les clés secrètes ne sont jamais exposées dans le client.
 - Les tables Supabase utilisent RLS.
 - L'interface reste en français et les prix locaux sont affichés en FCFA.
+
+
+## Application Android (APK)
+
+Le projet Android Capacitor est versionné dans `android/` avec l'identifiant permanent `app.afrixa.mobile`. Le nom affiché est `Afrixa`. Ne pas modifier l'identifiant de package après publication : les mises à jour doivent conserver le même package et la même clé de signature.
+
+### Générer et tester un APK de debug
+
+```sh
+npm ci
+npm run build
+npx cap sync android
+cd android
+./gradlew assembleDebug
+```
+
+Le workflow prépare aussi les icônes natives à partir de `public/afrixa-icon.png` (image carrée d'au moins 1024 × 1024 px) avec `@capacitor/assets`. Le fichier de test est généré dans `android/app/build/outputs/apk/debug/app-debug.apk`. Il est destiné aux tests et n'est pas le fichier à distribuer comme mise à jour publique.
+
+### Publier une version Android signée
+
+Créer une clé de signature Android une seule fois et la sauvegarder hors du dépôt (ne jamais la régénérer pour les mises à jour) :
+
+```sh
+keytool -genkeypair -v -keystore afrixa-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias afrixa
+base64 -w 0 afrixa-release.jks
+```
+
+Copier la sortie Base64 dans `ANDROID_KEYSTORE_BASE64`, puis configurer les secrets GitHub suivants dans Settings → Secrets and variables → Actions :
+
+- `ANDROID_KEYSTORE_BASE64` : fichier keystore encodé en Base64
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+Ne jamais committer le keystore, ses mots de passe ou un fichier `.jks` dans Git.
+
+Après configuration des secrets, créer et pousser un tag de version, par exemple `v1.0.0`. Le workflow `.github/workflows/android-apk.yml` compile l'application, signe `Afrixa.apk`, calcule son SHA-256 et publie le fichier dans GitHub Releases. Les builds de pull request produisent uniquement un APK debug en artifact temporaire.
+
+### Téléchargement depuis le site
+
+Sur les navigateurs Android, le site vérifie la dernière GitHub Release publique. Si celle-ci contient `Afrixa.apk`, une bannière de téléchargement apparaît. Le lien stable utilisé est :
+
+`https://github.com/moussaram/Afrixa/releases/latest/download/Afrixa.apk`
+
+La bannière est masquée dans l'application native Afrixa et peut être fermée par l'utilisateur. Une nouvelle version GitHub Release réaffiche la bannière.
+
+### Mise à jour Android
+
+Chaque nouvelle version doit utiliser le même `applicationId` (`app.afrixa.mobile`), la même clé de signature et un `versionCode` supérieur. Le workflow utilise le numéro d'exécution GitHub comme `versionCode` et le tag comme `versionName`. Android demandera à l'utilisateur de confirmer l'installation de la mise à jour téléchargée.
+
+
+### Test initial APK build
+
+Le workflow Android se déclenche automatiquement sur un push de cette branche et sur les pull requests vers `main`. Il produit un APK debug en artifact GitHub Actions, sans nécessiter les secrets de signature Release. Télécharger l'artifact `Afrixa-debug-<commit>` depuis le run pour installer et tester sur un appareil Android. Les tests d'installation et de mise à jour sur appareil réel nécessitent ensuite un APK Release signé avec la clé persistante.

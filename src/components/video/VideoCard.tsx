@@ -45,7 +45,7 @@ export const VideoCard = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
-  const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
   const previousSpeedRef = useRef(1);
 

@@ -6,7 +6,7 @@ import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-route
 import { BottomNav } from "@/components/layout/BottomNav";
 import { SplashScreen } from "@/components/common/SplashScreen";
 import { OfflineBanner } from "@/components/common/OfflineBanner";
-import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { DownloadApkBanner } from "@/components/DownloadApkBanner";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { useAuth } from "@/contexts/useAuth";
@@ -64,6 +64,7 @@ const FanClubPage = lazy(() => import("./pages/creators/FanClubPage"));
 const CollabsPage = lazy(() => import("./pages/creators/CollabsPage"));
 const SpotlightPage = lazy(() => import("./pages/creators/SpotlightPage"));
 const FedaPayReturn = lazy(() => import("./pages/FedaPayReturn"));
+const DownloadApkPage = lazy(() => import("./pages/DownloadApkPage"));
 
 const AppContent = () => {
   const location = useLocation();
@@ -73,19 +74,25 @@ const AppContent = () => {
   }, [location.pathname]);
   const { user, loading } = useAuth();
 
-  const hideNavPaths = ['/create', '/settings', '/messages', '/chat', '/live', '/auth', '/onboarding'];
+  const hideNavPaths = ['/create', '/settings', '/messages', '/chat', '/live', '/auth', '/onboarding', '/download-apk'];
   const hideNav = hideNavPaths.some(path => location.pathname.startsWith(path));
 
   // Redirect to login if not authenticated (sauf pages auth)
   const isAuthPage = location.pathname.startsWith('/auth');
   const isPaymentReturn = location.pathname === '/payment/return';
-  if (!loading && !user && !isAuthPage && !isPaymentReturn) {
+  const isDownloadPage = location.pathname === '/download-apk';
+  if (!loading && !user && !isAuthPage && !isPaymentReturn && !isDownloadPage) {
     return <Navigate to="/auth/login" replace />;
   }
 
   return (
     <>
-      <Suspense fallback={null}>
+      <Suspense fallback={
+        <div className="flex min-h-[60vh] items-center justify-center gap-3 px-4" role="status" aria-live="polite">
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+          <span className="text-sm text-muted-foreground">Chargement de la page…</span>
+        </div>
+      }>
         <Routes>
           {/* Auth routes */}
           <Route path="/auth/login" element={<Login />} />
@@ -96,6 +103,7 @@ const AppContent = () => {
           <Route path="/auth/callback" element={<AuthCallback />} />
           <Route path="/auth/complete-profile" element={<CompleteProfile />} />
           <Route path="/payment/return" element={<FedaPayReturn />} />
+          <Route path="/download-apk" element={<DownloadApkPage />} />
           <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/upload-video" element={<UploadVideo />} />
           <Route path="/search" element={<SearchAdvanced />} />
@@ -163,13 +171,13 @@ const App = () => {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <OfflineBanner />
+          <DownloadApkBanner />
           <Toaster />
           <Sonner />
           {!splashDone && <SplashScreen onFinish={() => setSplashDone(true)} />}
           <BrowserRouter>
             <AuthProvider>
               <AppContent />
-              <InstallPrompt />
             </AuthProvider>
           </BrowserRouter>
         </TooltipProvider>

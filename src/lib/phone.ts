@@ -4,7 +4,7 @@ export const formatPhoneWithDialCode = (dialCode: string, nationalNumber: string
   const countryCallingCode = digitsOnly(dialCode);
   const nationalDigits = digitsOnly(nationalNumber).replace(/^0+/, "");
   const combined = `${countryCallingCode}${nationalDigits}`;
-  return countryCallingCode && nationalDigits.length >= 6 && combined.length <= 15
+  return countryCallingCode && combined.length >= 8 && combined.length <= 15
     ? `+${combined}`
     : null;
 };
