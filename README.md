@@ -25,6 +25,54 @@ npm run dev
 
 L'application démarre par défaut sur `http://localhost:8080/`.
 
+## Déploiement Cloudflare Workers
+
+Afrixa utilise **Workers Static Assets** pour publier le frontend Vite sur Cloudflare Workers. Wrangler lit la configuration `wrangler.jsonc`, compile les ressources statiques depuis `./dist` et active le fallback SPA nécessaire aux routes React Router. Cette configuration ne remplace pas le backend Supabase : Auth, PostgreSQL, Realtime et Edge Functions restent sur Supabase.
+
+### Déploiement manuel
+
+```sh
+npm install
+npm run cf:deploy
+```
+
+Le script `cf:deploy` construit d'abord l'application, puis lance `wrangler deploy`. Lors de la première utilisation, Wrangler demandera l'authentification Cloudflare.
+
+Pour lancer le serveur local Workers :
+
+```sh
+npm run build
+npm run cf:dev
+```
+
+### Déploiement automatique depuis GitHub
+
+Dans Cloudflare Dashboard → Workers & Pages → Create application → Connect to Git, sélectionner le dépôt `moussaram/Afrixa`, puis utiliser :
+
+- Root directory : `/`
+- Build command : `npm run build`
+- Deploy command : `npx wrangler@4 deploy`
+
+Le répertoire de sortie est défini dans `wrangler.jsonc` (`./dist`) ; il n'est donc pas nécessaire de configurer un second répertoire de publication dans Wrangler.
+
+### Variables de build
+
+Les variables publiques utilisées par Vite doivent être renseignées dans les variables d'environnement de build Cloudflare, notamment celles présentes dans `.env.example` :
+
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY` (ou `VITE_SUPABASE_PUBLISHABLE_KEY`, selon la configuration du projet)
+- Les variables publiques `VITE_FIREBASE_*` nécessaires
+- `VITE_GOOGLE_MAPS_API_KEY`, si Google Maps est activé
+
+Les variables préfixées par `VITE_` sont intégrées au bundle navigateur et ne doivent contenir aucun secret. Ne pas ajouter de clé FedaPay secrète, de clé de compte de service Firebase, de jeton Cloudflare ou de secret Supabase dans les variables frontend. Les secrets serveur restent dans Supabase Edge Functions.
+
+### Routage et limites de cette première configuration
+
+- Les routes frontend inconnues renvoient vers `index.html` grâce à `not_found_handling: single-page-application`.
+- Les fichiers compilés sont servis comme ressources statiques par Workers.
+- Les API sensibles continuent d'être traitées par les Supabase Edge Functions.
+- Aucun serveur Node.js permanent ni endpoint API personnalisé n'est ajouté dans cette étape. Un Worker avec code serveur pourra être ajouté ultérieurement si Afrixa en a besoin.
+
 ## Variables d'environnement
 
 Copier `.env.example` vers `.env` et renseigner les variables `VITE_SUPABASE_*`. Ne jamais mettre de clé secrète dans le frontend ou dans une variable préfixée par `VITE_`.
@@ -84,6 +132,8 @@ npm run dev
 npm run build
 npm run lint
 npm run preview
+npm run cf:dev
+npm run cf:deploy
 ```
 
 ## Règles de projet
