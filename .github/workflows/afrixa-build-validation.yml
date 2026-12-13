@@ -1,0 +1,45 @@
+name: Afrixa build validation
+
+on:
+  push:
+    branches:
+      - cloudflare/workers-static-assets-setup-20261213
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: afrixa-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Install dependencies and compile Vite app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Compile Afrixa
+        run: npm run build
+
+      - name: Report build output
+        if: success()
+        run: |
+          echo "Build completed successfully."
+          du -sh dist
+          find dist -maxdepth 2 -type f | head -40

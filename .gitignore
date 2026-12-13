@@ -18,6 +18,11 @@ dist
 dist-ssr
 coverage
 .vite
+.wrangler
+
+# Local Worker development secrets
+.dev.vars*
+.dev.vars
 
 # Environment files
 .env*

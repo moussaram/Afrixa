@@ -10,7 +10,9 @@
     "android:sync": "npm run build && cap sync android",
     "android:debug": "npm run android:sync && cd android && gradlew.bat assembleDebug",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cf:dev": "npx wrangler@4 dev",
+    "cf:deploy": "npm run build && npx wrangler@4 deploy"
   },
   "dependencies": {
     "@capacitor/android": "^8.3.4",
