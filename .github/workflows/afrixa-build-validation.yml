@@ -3,6 +3,7 @@ name: Afrixa build validation
 on:
   push:
     branches:
+      - main
       - cloudflare/workers-static-assets-setup-20261213
   pull_request:
     branches:
