@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Package, TrendingUp, Clock, DollarSign, AlertTriangle, Check, MessageCircle, Truck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { supabase } from '@/integrations/supabase/client';
 
-type OrderStatus = 'payee' | 'en_preparation' | 'expediee' | 'livree' | 'terminee' | 'litige';
+type OrderStatus = 'payee' | 'en_preparation' | 'expediee' | 'livree' | 'terminee' | 'litige' | 'annulee';
 
 const statusConfig: Record<OrderStatus, { label: string; color: string; bg: string; emoji: string }> = {
   payee: { label: 'Nouvelle', color: 'text-[#F59E0B]', bg: 'bg-[#F59E0B]/10', emoji: '🔴' },
@@ -68,34 +69,83 @@ const tabs = [
 const SellerSales = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('payee');
-  const [orders, setOrders] = useState(mockSellerOrders);
+  const [orders, setOrders] = useState<SellerOrder[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<SellerOrder | null>(null);
   const [showShipModal, setShowShipModal] = useState(false);
   const [trackingNumber, setTrackingNumber] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const loadSales = async () => {
+      setLoading(true);
+      try {
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user) throw new Error('Connectez-vous pour consulter vos ventes.');
+        const { data: rows, error } = await supabase.from('orders').select('*')
+          .eq('seller_id', user.id).order('created_at', { ascending: false });
+        if (error) throw error;
+        const buyerIds = [...new Set((rows ?? []).map(row => row.buyer_id))];
+        const { data: profiles, error: profileError } = buyerIds.length
+          ? await supabase.from('profiles').select('user_id, username, prenom, nom, avatar_url').in('user_id', buyerIds)
+          : { data: [], error: null };
+        if (profileError) throw profileError;
+        if (!active) return;
+        const profileMap = new Map((profiles ?? []).map(profile => [profile.user_id, profile]));
+        setOrders((rows ?? []).map(row => {
+          const buyer = profileMap.get(row.buyer_id);
+          const buyerLabel = buyer?.username ? `@${buyer.username}` : [buyer?.prenom, buyer?.nom].filter(Boolean).join(' ') || 'Acheteur';
+          return {
+            id: row.id, orderNumber: `#AFR-${row.id.slice(0, 8).toUpperCase()}`,
+            productName: row.product_name, productImage: row.product_image ?? mockSellerOrders[0]?.productImage ?? '',
+            buyerName: buyerLabel, buyerAvatar: buyer?.avatar_url ?? mockSellerOrders[0]?.buyerAvatar ?? '',
+            quantity: row.quantity, totalPrice: row.total_price, commission: row.commission_amount,
+            sellerAmount: row.seller_amount, currency: 'FCFA', status: row.status as OrderStatus,
+            deliveryAddress: row.delivery_address ?? '—', buyerNote: row.buyer_note ?? '',
+            createdAt: row.created_at,
+          } as SellerOrder;
+        }));
+      } catch (error) {
+        if (active) toast.error(error instanceof Error ? error.message : 'Erreur de chargement des ventes');
+      } finally { if (active) setLoading(false); }
+    };
+    void loadSales();
+    return () => { active = false; };
+  }, []);
 
   const filtered = orders.filter(o => {
     if (activeTab === 'terminee') return ['livree', 'terminee'].includes(o.status);
     return o.status === activeTab;
   });
 
+  const now = new Date();
+  const todaysSales = orders.filter(o => ['payee','en_preparation','expediee','livree','terminee','litige'].includes(o.status) && new Date(o.createdAt).toDateString() === now.toDateString()).reduce((sum, o) => sum + o.totalPrice, 0);
+  const monthRevenue = orders.filter(o => o.status === 'terminee' && new Date(o.createdAt).getMonth() === now.getMonth() && new Date(o.createdAt).getFullYear() === now.getFullYear()).reduce((sum, o) => sum + o.sellerAmount, 0);
   const stats = [
-    { label: 'Ventes du jour', value: '45 000', icon: TrendingUp, color: 'text-emerald-400' },
+    { label: 'Ventes du jour', value: formatFCFA(todaysSales), icon: TrendingUp, color: 'text-emerald-400' },
     { label: 'En attente', value: String(orders.filter(o => o.status === 'payee').length), icon: Clock, color: 'text-[#F59E0B]' },
     { label: 'Expédiées', value: String(orders.filter(o => o.status === 'expediee').length), icon: Package, color: 'text-[#7C3AED]' },
-    { label: 'Revenus mois', value: '245K', icon: DollarSign, color: 'text-primary' },
+    { label: 'Revenus mois', value: formatFCFA(monthRevenue), icon: DollarSign, color: 'text-primary' },
   ];
 
-  const handlePrepare = (order: SellerOrder) => {
-    setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: 'en_preparation' as OrderStatus } : o));
-    setSelectedOrder(null);
-    toast.success('Commande en préparation');
+  const handlePrepare = async (order: SellerOrder) => {
+    try {
+      const { error } = await supabase.from('orders').update({ status: 'en_preparation' }).eq('id', order.id).eq('status', 'payee');
+      if (error) throw error;
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: 'en_preparation' as OrderStatus } : o));
+      setSelectedOrder(null);
+      toast.success('Commande confirmée et mise en préparation.');
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Impossible de mettre la commande en préparation.'); }
   };
 
-  const handleShip = (order: SellerOrder) => {
-    setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: 'expediee' as OrderStatus } : o));
-    setShowShipModal(false);
-    setSelectedOrder(null);
-    toast.success('Commande marquée comme expédiée ! L\'acheteur a été notifié.');
+  const handleShip = async (order: SellerOrder) => {
+    try {
+      const { error } = await supabase.from('orders').update({ status: 'expediee', tracking_number: trackingNumber.trim() || null, shipped_at: new Date().toISOString() }).eq('id', order.id).eq('status', 'en_preparation');
+      if (error) throw error;
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: 'expediee' as OrderStatus } : o));
+      setShowShipModal(false); setSelectedOrder(null); setTrackingNumber('');
+      toast.success('Commande marquée comme expédiée. L’acheteur peut confirmer la réception.');
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Impossible de marquer la commande comme expédiée.'); }
   };
 
   return (
@@ -141,7 +191,7 @@ const SellerSales = () => {
 
       {/* Orders */}
       <div className="px-4 py-4 space-y-3">
-        {filtered.map(order => {
+        {loading ? <div className="text-center py-12 text-muted-foreground">Chargement de vos ventes…</div> : filtered.map(order => {
           const sc = statusConfig[order.status];
           return (
             <button
@@ -224,7 +274,7 @@ const SellerSales = () => {
               <div className="space-y-3 pb-4">
                 {selectedOrder.status === 'payee' && (
                   <button
-                    onClick={() => handlePrepare(selectedOrder)}
+                    onClick={() => void handlePrepare(selectedOrder)}
                     className="w-full py-3 rounded-xl bg-[#3B82F6] text-white font-semibold text-sm"
                   >
                     📦 Confirmer et préparer
@@ -267,7 +317,7 @@ const SellerSales = () => {
               <button onClick={() => setShowShipModal(false)} className="flex-1 py-3 rounded-xl bg-muted text-foreground font-semibold text-sm">
                 Annuler
               </button>
-              <button onClick={() => handleShip(selectedOrder)} className="flex-1 py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm">
+              <button onClick={() => void handleShip(selectedOrder)} className="flex-1 py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm">
                 Confirmer
               </button>
             </div>

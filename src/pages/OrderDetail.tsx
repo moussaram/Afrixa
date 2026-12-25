@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, MessageCircle, Check, X, Star, AlertTriangle } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { supabase } from '@/integrations/supabase/client';
 
 type OrderStatus = 'en_attente' | 'payee' | 'en_preparation' | 'expediee' | 'livree' | 'terminee' | 'litige' | 'annulee';
 
@@ -58,21 +59,94 @@ const OrderDetail = () => {
   const [disputeDesc, setDisputeDesc] = useState('');
   const [rating, setRating] = useState(0);
   const [reviewComment, setReviewComment] = useState('');
+  const [orderLoading, setOrderLoading] = useState(true);
+  const [confirmingReceipt, setConfirmingReceipt] = useState(false);
+  const [openingDispute, setOpeningDispute] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadOrder = async () => {
+      if (!orderId) { setOrderLoading(false); toast.error('Commande introuvable'); return; }
+      setOrderLoading(true);
+      try {
+        const { data: row, error } = await supabase.from('orders').select('*').eq('id', orderId).maybeSingle();
+        if (error) throw error;
+        if (!row) throw new Error('Commande introuvable ou accès refusé.');
+        const [{ data: sellerProfile }, { data: timelineRows }] = await Promise.all([
+          supabase.from('profiles').select('username, prenom, nom, avatar_url').eq('user_id', row.seller_id).maybeSingle(),
+          supabase.from('order_timeline').select('status, message, created_at').eq('order_id', row.id).order('created_at', { ascending: true }),
+        ]);
+        if (!active) return;
+        const timeline = (timelineRows ?? []).map(t => ({
+          status: t.status,
+          message: t.message ?? '',
+          date: new Date(t.created_at).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        }));
+        setOrder({
+          id: row.id,
+          orderNumber: `#AFR-${row.id.slice(0, 8).toUpperCase()}`,
+          productName: row.product_name,
+          productImage: row.product_image ?? mockOrder.productImage,
+          sellerName: sellerProfile?.username ? `@${sellerProfile.username}` : [sellerProfile?.prenom, sellerProfile?.nom].filter(Boolean).join(' ') || 'Vendeur',
+          sellerAvatar: sellerProfile?.avatar_url ?? mockOrder.sellerAvatar,
+          quantity: row.quantity,
+          unitPrice: row.unit_price,
+          totalPrice: row.total_price,
+          currency: 'FCFA',
+          paymentOperator: row.payment_operator ?? '—',
+          paymentReference: row.payment_reference ?? '—',
+          buyerPhone: row.buyer_phone ?? '',
+          deliveryAddress: row.delivery_address ?? '—',
+          deliveryMethod: 'pickup',
+          sellerAddress: '—',
+          buyerNote: row.buyer_note ?? '',
+          status: row.status as OrderStatus,
+          createdAt: row.created_at,
+          timeline,
+        });
+      } catch (error) {
+        if (active) toast.error(error instanceof Error ? error.message : 'Impossible de charger la commande.');
+      } finally { if (active) setOrderLoading(false); }
+    };
+    void loadOrder();
+    return () => { active = false; };
+  }, [orderId]);
 
   const currentStepIdx = allSteps.indexOf(order.status);
 
-  const handleConfirmReceived = () => {
-    setOrder(prev => ({ ...prev, status: 'livree' }));
-    setShowConfirmModal(false);
-    toast.success('Réception confirmée ! Merci 🎉');
-    setTimeout(() => setShowReviewModal(true), 500);
+  const handleConfirmReceived = async () => {
+    if (!orderId || confirmingReceipt) return;
+    setConfirmingReceipt(true);
+    try {
+      const db = supabase as any;
+      const { data, error } = await db.rpc('confirm_seller_order_receipt', { p_order_id: orderId });
+      if (error) throw error;
+      setOrder(prev => ({ ...prev, status: 'terminee' as OrderStatus }));
+      setShowConfirmModal(false);
+      toast.success(data?.already_confirmed ? 'La réception était déjà confirmée.' : 'Réception confirmée. Les gains du vendeur sont crédités au portefeuille.');
+      setTimeout(() => setShowReviewModal(true), 500);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'La confirmation de réception a échoué.');
+    } finally { setConfirmingReceipt(false); }
   };
 
-  const handleDispute = () => {
+  const handleDispute = async () => {
+    if (!orderId) return;
     if (!disputeReason) return toast.error('Choisissez une raison');
-    setOrder(prev => ({ ...prev, status: 'litige' }));
-    setShowDisputeModal(false);
-    toast.success('Litige ouvert. Notre équipe vous contactera sous 24h.');
+    if (disputeDesc.trim().length < 10) return toast.error('Décrivez le problème (10 caractères minimum).');
+    setOpeningDispute(true);
+    try {
+      const db = supabase as any;
+      const { error } = await db.rpc('open_seller_order_dispute', {
+        p_order_id: orderId, p_reason: disputeReason, p_evidence: disputeDesc.trim(),
+      });
+      if (error) throw error;
+      setOrder(prev => ({ ...prev, status: 'litige' as OrderStatus }));
+      setShowDisputeModal(false);
+      toast.success('Litige enregistré. Les fonds restent bloqués pendant son examen.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Impossible d’ouvrir le litige.');
+    } finally { setOpeningDispute(false); }
   };
 
   const handleReview = () => {
