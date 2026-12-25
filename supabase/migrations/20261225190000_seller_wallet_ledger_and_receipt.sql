@@ -204,5 +204,91 @@ BEGIN
 END;
 $;
 
+CREATE TABLE IF NOT EXISTS public.seller_wallet_withdrawals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  seller_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  amount integer NOT NULL CHECK (amount > 0),
+  payout_method text NOT NULL CHECK (payout_method IN ('mobile_money','bank')),
+  mobile_operator text,
+  mobile_phone text,
+  bank_name text,
+  bank_account_name text,
+  bank_account_number text,
+  status text NOT NULL DEFAULT 'demande' CHECK (status IN ('demande','processing','envoye','echec','refuse')),
+  payout_reference text UNIQUE,
+  admin_note text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (
+    (payout_method = 'mobile_money' AND mobile_operator IS NOT NULL AND mobile_phone IS NOT NULL)
+    OR (payout_method = 'bank' AND bank_name IS NOT NULL AND bank_account_name IS NOT NULL AND bank_account_number IS NOT NULL)
+  )
+);
+ALTER TABLE public.seller_wallet_withdrawals ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Sellers can view own wallet withdrawals" ON public.seller_wallet_withdrawals;
+CREATE POLICY "Sellers can view own wallet withdrawals"
+  ON public.seller_wallet_withdrawals FOR SELECT USING (auth.uid() = seller_id);
+REVOKE INSERT, UPDATE, DELETE ON public.seller_wallet_withdrawals FROM anon, authenticated;
+GRANT SELECT ON public.seller_wallet_withdrawals TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.request_seller_wallet_withdrawal(
+  p_amount integer,
+  p_method text,
+  p_mobile_operator text DEFAULT NULL,
+  p_mobile_phone text DEFAULT NULL,
+  p_bank_name text DEFAULT NULL,
+  p_bank_account_name text DEFAULT NULL,
+  p_bank_account_number text DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $
+DECLARE
+  seller uuid := auth.uid();
+  available integer;
+  withdrawal_id uuid;
+BEGIN
+  IF seller IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+  IF p_amount IS NULL OR p_amount < 1000 THEN RAISE EXCEPTION 'Minimum withdrawal is 1 000 FCFA'; END IF;
+  IF p_method NOT IN ('mobile_money','bank') THEN RAISE EXCEPTION 'Invalid payout method'; END IF;
+  IF p_method = 'mobile_money' AND (length(trim(coalesce(p_mobile_operator,''))) < 2 OR length(regexp_replace(coalesce(p_mobile_phone,''),'\\D','','g')) < 8) THEN
+    RAISE EXCEPTION 'Mobile Money details are invalid';
+  END IF;
+  IF p_method = 'bank' AND (length(trim(coalesce(p_bank_name,''))) < 2 OR length(trim(coalesce(p_bank_account_name,''))) < 2 OR length(regexp_replace(coalesce(p_bank_account_number,''),'\\s','','g')) < 6) THEN
+    RAISE EXCEPTION 'Bank account details are invalid';
+  END IF;
+
+  -- Serialize concurrent withdrawals for this account.
+  PERFORM 1 FROM auth.users WHERE id = seller FOR UPDATE;
+  SELECT COALESCE(SUM(CASE
+    WHEN entry_type IN ('sale_credit','dispute_release') THEN amount
+    WHEN entry_type IN ('withdrawal_debit','refund_debit','dispute_hold') THEN -amount
+    ELSE 0 END),0)::integer
+  INTO available
+  FROM public.seller_wallet_ledger WHERE seller_id = seller;
+  IF available < p_amount THEN RAISE EXCEPTION 'Insufficient available balance'; END IF;
+
+  INSERT INTO public.seller_wallet_withdrawals
+    (seller_id,amount,payout_method,mobile_operator,mobile_phone,bank_name,bank_account_name,bank_account_number,status)
+  VALUES
+    (seller,p_amount,p_method,nullif(trim(p_mobile_operator),''),nullif(trim(p_mobile_phone),''),
+     nullif(trim(p_bank_name),''),nullif(trim(p_bank_account_name),''),nullif(trim(p_bank_account_number),''),'demande')
+  RETURNING id INTO withdrawal_id;
+
+  INSERT INTO public.seller_wallet_ledger
+    (seller_id,order_id,entry_type,amount,idempotency_key,description)
+  VALUES
+    (seller,NULL,'withdrawal_debit',p_amount,'seller-withdrawal:'||withdrawal_id::text,
+     'Montant réservé pour une demande de retrait')
+  ON CONFLICT (idempotency_key) DO NOTHING;
+
+  RETURN withdrawal_id;
+END;
+$;
+REVOKE ALL ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) TO authenticated;
+
 COMMENT ON TABLE public.seller_wallet_ledger IS
   'Append-only ledger for marketplace seller proceeds. Separate from creator wallet.';
