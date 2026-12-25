@@ -79,8 +79,10 @@ BEGIN
   END IF;
 
   -- Update only status here: checkout integrity forbids client-controlled escrow flag.
-  UPDATE public.orders SET status = 'livree' WHERE id = p_order_id AND status = 'expediee';
-  UPDATE public.orders SET status = 'terminee' WHERE id = p_order_id AND status = 'livree';
+  UPDATE public.orders SET status = 'livree', buyer_confirmed_at = now()
+    WHERE id = p_order_id AND status = 'expediee';
+  UPDATE public.orders SET status = 'terminee', escrow_released = true, released_at = now()
+    WHERE id = p_order_id AND status = 'livree';
 
   INSERT INTO public.seller_wallet_ledger
     (seller_id, order_id, entry_type, amount, idempotency_key, description)
@@ -92,8 +94,10 @@ BEGIN
   UPDATE public.payment_transactions SET escrow_status = 'released'
   WHERE id = tx_row.id AND escrow_status = 'held';
 
-  UPDATE public.orders SET escrow_released = true
-  WHERE id = p_order_id AND status = 'terminee' AND escrow_released = false;
+  INSERT INTO public.notifications(user_id,title,message,type,order_id)
+  VALUES (order_row.seller_id,'Vente créditée au portefeuille',
+    'La réception de votre commande a été confirmée. ' || order_row.seller_amount::text || ' FCFA ont été crédités.',
+    'commerce',p_order_id);
 
   RETURN jsonb_build_object('success', true, 'amount', order_row.seller_amount);
 END;
@@ -136,6 +140,10 @@ BEGIN
   RETURNING id INTO dispute_id;
 
   UPDATE public.orders SET status = 'litige' WHERE id = p_order_id;
+  INSERT INTO public.notifications(user_id,title,message,type,order_id)
+  VALUES (order_row.seller_id,'Litige ouvert sur une commande',
+    'L’acheteur a ouvert un litige. Les fonds restent bloqués jusqu’à examen.',
+    'commerce',p_order_id);
   RETURN dispute_id;
 END;
 $$;
