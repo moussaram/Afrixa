@@ -31,7 +31,7 @@ const EARNING_STATUS: Record<string, string> = {
 };
 
 const CreatorWalletPage = () => {
-  const { wallet, earnings, withdrawals, settings, loading, error, requestWithdrawal } = useCreatorEarnings();
+  const { wallet, earnings, withdrawals, settings, loading, error, loadingMoreEarnings, hasMoreEarnings, loadMoreEarnings, requestWithdrawal } = useCreatorEarnings();
   const [open, setOpen] = useState(false);
   const [operator, setOperator] = useState('');
   const [phone, setPhone] = useState('');
@@ -142,6 +142,11 @@ const CreatorWalletPage = () => {
                 ))
               )}
             </div>
+            {hasMoreEarnings && (
+              <Button variant="outline" className="mt-4 w-full" onClick={() => void loadMoreEarnings()} disabled={loadingMoreEarnings}>
+                {loadingMoreEarnings ? 'Chargement…' : 'Afficher plus de gains'}
+              </Button>
+            )}
           </section>
         </>
       )}
