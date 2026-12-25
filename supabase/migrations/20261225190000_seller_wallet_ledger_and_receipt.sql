@@ -398,7 +398,7 @@ AS $fn$
     'total_gains', COALESCE((SELECT SUM(amount) FROM public.seller_wallet_ledger
       WHERE seller_id = auth.uid() AND entry_type IN ('sale_credit','order_release_credit')), 0),
     'available_balance', COALESCE((SELECT SUM(CASE
-      WHEN entry_type IN ('sale_credit','dispute_release') THEN amount
+      WHEN entry_type IN ('sale_credit','order_release_credit','dispute_release','withdrawal_restore') THEN amount
       WHEN entry_type IN ('withdrawal_debit','refund_debit','dispute_hold') THEN -amount
       ELSE 0 END)
       FROM public.seller_wallet_ledger WHERE seller_id = auth.uid()), 0),
