@@ -134,15 +134,38 @@ CREATE OR REPLACE FUNCTION public.enforce_order_checkout_integrity()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
-AS $
+AS $$
+DECLARE
+  product_row public.products%ROWTYPE;
 BEGIN
   IF auth.role() = 'service_role'
      OR current_setting('app.seller_wallet_flow', true) = 'confirm_receipt' THEN
     RETURN NEW;
   END IF;
   IF TG_OP = 'INSERT' THEN
-    RAISE EXCEPTION 'Order creation must use the validated checkout flow';
+    IF auth.uid() IS NULL OR NEW.buyer_id IS DISTINCT FROM auth.uid() THEN
+      RAISE EXCEPTION 'A buyer may only create their own order';
+    END IF;
+    IF NEW.product_id IS NULL OR NEW.quantity IS NULL OR NEW.quantity < 1 THEN
+      RAISE EXCEPTION 'A valid product and quantity are required';
+    END IF;
+    SELECT * INTO product_row FROM public.products
+      WHERE id = NEW.product_id AND is_active = true FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Product is unavailable'; END IF;
+    IF product_row.seller_id = NEW.buyer_id THEN RAISE EXCEPTION 'A seller cannot buy their own product'; END IF;
+    IF NOT product_row.unlimited_stock AND COALESCE(product_row.stock, 0) < NEW.quantity THEN
+      RAISE EXCEPTION 'Insufficient product stock';
+    END IF;
+    NEW.seller_id := product_row.seller_id;
+    NEW.product_name := product_row.name;
+    NEW.product_image := product_row.images[1];
+    NEW.unit_price := product_row.price;
+    NEW.commission_rate := CASE WHEN product_row.is_group_buy THEN 0.03 ELSE 0.05 END;
+    NEW.status := 'en_attente';
+    NEW.escrow_released := false;
+    RETURN NEW;
   END IF;
+
   IF NEW.buyer_id IS DISTINCT FROM OLD.buyer_id
     OR NEW.seller_id IS DISTINCT FROM OLD.seller_id
     OR NEW.product_id IS DISTINCT FROM OLD.product_id
@@ -160,6 +183,7 @@ BEGIN
     OR NEW.escrow_released IS DISTINCT FROM OLD.escrow_released THEN
     RAISE EXCEPTION 'Checkout and escrow fields cannot be changed by a client';
   END IF;
+
   IF NEW.status IS DISTINCT FROM OLD.status THEN
     IF auth.uid() = OLD.buyer_id AND NEW.status = 'livree' AND OLD.status = 'expediee' THEN RETURN NEW; END IF;
     IF auth.uid() = OLD.seller_id
@@ -171,7 +195,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.enforce_payment_transaction_integrity()
 RETURNS trigger
