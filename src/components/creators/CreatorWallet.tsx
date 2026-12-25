@@ -1,21 +1,19 @@
-import { Wallet, Clock, TrendingUp } from 'lucide-react';
+import { Coins, TrendingUp } from 'lucide-react';
 import { formatFCFA } from '@/lib/creatorFormatters';
 
 type CreatorWalletProps = {
-  balance?: number;
-  pending?: number;
   totalEarned?: number;
+  coinEquivalent?: number;
 };
 
-export const CreatorWallet = ({ balance = 0, pending = 0, totalEarned = 0 }: CreatorWalletProps) => {
+export const CreatorWallet = ({ totalEarned = 0, coinEquivalent = 0 }: CreatorWalletProps) => {
   const stats = [
-    { label: 'Disponible', value: formatFCFA(balance), icon: Wallet },
-    { label: 'En attente', value: formatFCFA(pending), icon: Clock },
-    { label: 'Total gagné', value: formatFCFA(totalEarned), icon: TrendingUp },
+    { label: 'Gains cumulés', value: formatFCFA(totalEarned), icon: TrendingUp },
+    { label: 'Équivalent en Coins', value: `${new Intl.NumberFormat('fr-FR').format(coinEquivalent)} Coins`, icon: Coins },
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {stats.map((stat) => {
         const Icon = stat.icon;
         return (
