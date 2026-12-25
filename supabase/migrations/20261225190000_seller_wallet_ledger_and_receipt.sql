@@ -37,6 +37,7 @@ DECLARE
   tx_row public.payment_transactions%ROWTYPE;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+  PERFORM set_config('app.seller_wallet_flow', 'confirm_receipt', true);
 
   SELECT * INTO order_row FROM public.orders
   WHERE id = p_order_id AND buyer_id = auth.uid()
@@ -126,6 +127,82 @@ $$;
 
 REVOKE ALL ON FUNCTION public.open_seller_order_dispute(uuid,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.open_seller_order_dispute(uuid,text,text) TO authenticated;
+
+-- Existing integrity triggers are intentionally bypassed only inside the trusted,
+-- SECURITY DEFINER receipt RPC above. All ordinary client updates remain blocked.
+CREATE OR REPLACE FUNCTION public.enforce_order_checkout_integrity()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $
+BEGIN
+  IF auth.role() = 'service_role'
+     OR current_setting('app.seller_wallet_flow', true) = 'confirm_receipt' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    RAISE EXCEPTION 'Order creation must use the validated checkout flow';
+  END IF;
+  IF NEW.buyer_id IS DISTINCT FROM OLD.buyer_id
+    OR NEW.seller_id IS DISTINCT FROM OLD.seller_id
+    OR NEW.product_id IS DISTINCT FROM OLD.product_id
+    OR NEW.product_name IS DISTINCT FROM OLD.product_name
+    OR NEW.product_image IS DISTINCT FROM OLD.product_image
+    OR NEW.quantity IS DISTINCT FROM OLD.quantity
+    OR NEW.unit_price IS DISTINCT FROM OLD.unit_price
+    OR NEW.total_price IS DISTINCT FROM OLD.total_price
+    OR NEW.commission_rate IS DISTINCT FROM OLD.commission_rate
+    OR NEW.commission_amount IS DISTINCT FROM OLD.commission_amount
+    OR NEW.seller_amount IS DISTINCT FROM OLD.seller_amount
+    OR NEW.payment_operator IS DISTINCT FROM OLD.payment_operator
+    OR NEW.buyer_phone IS DISTINCT FROM OLD.buyer_phone
+    OR NEW.payment_reference IS DISTINCT FROM OLD.payment_reference
+    OR NEW.escrow_released IS DISTINCT FROM OLD.escrow_released THEN
+    RAISE EXCEPTION 'Checkout and escrow fields cannot be changed by a client';
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF auth.uid() = OLD.buyer_id AND NEW.status = 'livree' AND OLD.status = 'expediee' THEN RETURN NEW; END IF;
+    IF auth.uid() = OLD.seller_id
+      AND ((OLD.status = 'payee' AND NEW.status = 'en_preparation')
+        OR (OLD.status = 'en_preparation' AND NEW.status = 'expediee')) THEN RETURN NEW; END IF;
+    IF auth.uid() = OLD.buyer_id AND NEW.status = 'litige'
+      AND OLD.status IN ('payee', 'en_preparation', 'expediee', 'livree') THEN RETURN NEW; END IF;
+    RAISE EXCEPTION 'This order status transition must be performed through the authorized flow';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION public.enforce_payment_transaction_integrity()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $
+DECLARE
+  order_row public.orders%ROWTYPE;
+BEGIN
+  IF auth.role() = 'service_role'
+     OR current_setting('app.seller_wallet_flow', true) = 'confirm_receipt' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN RAISE EXCEPTION 'Payment transaction updates are server-only'; END IF;
+  SELECT * INTO order_row FROM public.orders WHERE id = NEW.order_id AND buyer_id = auth.uid();
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not found for this buyer'; END IF;
+  IF order_row.status <> 'en_attente'
+    OR NEW.fedapay_ref IS DISTINCT FROM order_row.payment_reference THEN
+    RAISE EXCEPTION 'Payment reference is not valid for this order';
+  END IF;
+  NEW.amount := order_row.total_price;
+  NEW.commission_amount := order_row.commission_amount;
+  NEW.seller_amount := order_row.seller_amount;
+  NEW.currency := 'XOF';
+  NEW.status := 'initiated';
+  NEW.fedapay_transaction_id := NULL;
+  NEW.fedapay_response := NULL;
+  NEW.escrow_status := 'held';
+  RETURN NEW;
+END;
+$;
 
 COMMENT ON TABLE public.seller_wallet_ledger IS
   'Append-only ledger for marketplace seller proceeds. Separate from creator wallet.';
