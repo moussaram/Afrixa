@@ -201,7 +201,7 @@ CREATE OR REPLACE FUNCTION public.enforce_payment_transaction_integrity()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
-AS $
+AS $fn$
 DECLARE
   order_row public.orders%ROWTYPE;
 BEGIN
@@ -226,7 +226,7 @@ BEGIN
   NEW.escrow_status := 'held';
   RETURN NEW;
 END;
-$;
+$fn$;
 
 CREATE TABLE IF NOT EXISTS public.seller_wallet_withdrawals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -268,7 +268,7 @@ RETURNS uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $
+AS $fn$
 DECLARE
   seller uuid := auth.uid();
   available integer;
@@ -310,7 +310,7 @@ BEGIN
 
   RETURN withdrawal_id;
 END;
-$;
+$fn$;
 REVOKE ALL ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) TO authenticated;
 
@@ -319,7 +319,7 @@ RETURNS jsonb
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = public
-AS $
+AS $fn$
   SELECT jsonb_build_object(
     'total_gains', COALESCE((SELECT SUM(amount) FROM public.seller_wallet_ledger
       WHERE seller_id = auth.uid() AND entry_type = 'sale_credit'), 0),
@@ -332,7 +332,7 @@ AS $
       WHERE seller_id = auth.uid() AND escrow_released = false
         AND status IN ('payee','en_preparation','expediee','livree','litige')), 0)
   );
-$;
+$fn$;
 REVOKE ALL ON FUNCTION public.get_my_seller_wallet_summary() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_my_seller_wallet_summary() TO authenticated;
 
