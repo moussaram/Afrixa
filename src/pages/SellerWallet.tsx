@@ -39,22 +39,21 @@ const SellerWallet = () => {
       const { data: { user }, error: authError } = await supabase.auth.getUser();
       if (authError || !user) throw new Error('Connectez-vous pour consulter votre portefeuille.');
       const db = supabase as any;
-      const [ledgerRes, withdrawalsRes, ordersRes] = await Promise.all([
+      const [ledgerRes, withdrawalsRes, summaryRes] = await Promise.all([
         db.from('seller_wallet_ledger').select('id, order_id, entry_type, amount, description, created_at').eq('seller_id', user.id).order('created_at', { ascending: false }).limit(100),
         db.from('seller_wallet_withdrawals').select('id, amount, payout_method, mobile_operator, mobile_phone, bank_name, bank_account_name, status, payout_reference, created_at').eq('seller_id', user.id).order('created_at', { ascending: false }).limit(100),
-        supabase.from('orders').select('seller_amount, status, escrow_released').eq('seller_id', user.id),
+        db.rpc('get_my_seller_wallet_summary'),
       ]);
       if (ledgerRes.error) throw ledgerRes.error;
       if (withdrawalsRes.error) throw withdrawalsRes.error;
-      if (ordersRes.error) throw ordersRes.error;
+      if (summaryRes.error) throw summaryRes.error;
       const entries = (ledgerRes.data ?? []) as LedgerEntry[];
       setLedger(entries);
       setWithdrawals((withdrawalsRes.data ?? []) as Withdrawal[]);
-      const credits = entries.filter(e => ['sale_credit', 'dispute_release'].includes(e.entry_type)).reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      const debits = entries.filter(e => ['withdrawal_debit', 'refund_debit', 'dispute_hold'].includes(e.entry_type)).reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      setTotalGains(entries.filter(e => e.entry_type === 'sale_credit').reduce((sum, e) => sum + Number(e.amount || 0), 0));
-      setAvailableBalance(Math.max(0, credits - debits));
-      setPendingBalance((ordersRes.data ?? []).filter(o => !o.escrow_released && ['payee', 'en_preparation', 'expediee', 'livree', 'litige'].includes(o.status)).reduce((sum, o) => sum + Number(o.seller_amount || 0), 0));
+      const summary = summaryRes.data ?? {};
+      setTotalGains(Number(summary.total_gains ?? 0));
+      setAvailableBalance(Math.max(0, Number(summary.available_balance ?? 0)));
+      setPendingBalance(Number(summary.pending_balance ?? 0));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Erreur de chargement du portefeuille');
     } finally { setLoading(false); }
