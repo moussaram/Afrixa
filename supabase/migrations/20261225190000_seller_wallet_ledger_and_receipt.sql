@@ -314,5 +314,27 @@ $;
 REVOKE ALL ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.get_my_seller_wallet_summary()
+RETURNS jsonb
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $
+  SELECT jsonb_build_object(
+    'total_gains', COALESCE((SELECT SUM(amount) FROM public.seller_wallet_ledger
+      WHERE seller_id = auth.uid() AND entry_type = 'sale_credit'), 0),
+    'available_balance', COALESCE((SELECT SUM(CASE
+      WHEN entry_type IN ('sale_credit','dispute_release') THEN amount
+      WHEN entry_type IN ('withdrawal_debit','refund_debit','dispute_hold') THEN -amount
+      ELSE 0 END)
+      FROM public.seller_wallet_ledger WHERE seller_id = auth.uid()), 0),
+    'pending_balance', COALESCE((SELECT SUM(seller_amount) FROM public.orders
+      WHERE seller_id = auth.uid() AND escrow_released = false
+        AND status IN ('payee','en_preparation','expediee','livree','litige')), 0)
+  );
+$;
+REVOKE ALL ON FUNCTION public.get_my_seller_wallet_summary() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_seller_wallet_summary() TO authenticated;
+
 COMMENT ON TABLE public.seller_wallet_ledger IS
   'Append-only ledger for marketplace seller proceeds. Separate from creator wallet.';
