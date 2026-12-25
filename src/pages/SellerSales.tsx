@@ -119,8 +119,8 @@ const SellerSales = () => {
   });
 
   const now = new Date();
-  const todaysSales = orders.filter(o => new Date(o.createdAt).toDateString() === now.toDateString()).reduce((sum, o) => sum + o.totalPrice, 0);
-  const monthRevenue = orders.filter(o => ['livree', 'terminee'].includes(o.status) && new Date(o.createdAt).getMonth() === now.getMonth() && new Date(o.createdAt).getFullYear() === now.getFullYear()).reduce((sum, o) => sum + o.sellerAmount, 0);
+  const todaysSales = orders.filter(o => ['payee','en_preparation','expediee','livree','terminee','litige'].includes(o.status) && new Date(o.createdAt).toDateString() === now.toDateString()).reduce((sum, o) => sum + o.totalPrice, 0);
+  const monthRevenue = orders.filter(o => o.status === 'terminee' && new Date(o.createdAt).getMonth() === now.getMonth() && new Date(o.createdAt).getFullYear() === now.getFullYear()).reduce((sum, o) => sum + o.sellerAmount, 0);
   const stats = [
     { label: 'Ventes du jour', value: formatFCFA(todaysSales), icon: TrendingUp, color: 'text-emerald-400' },
     { label: 'En attente', value: String(orders.filter(o => o.status === 'payee').length), icon: Clock, color: 'text-[#F59E0B]' },
