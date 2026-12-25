@@ -203,8 +203,27 @@ BEGIN
     OR NEW.payment_operator IS DISTINCT FROM OLD.payment_operator
     OR NEW.buyer_phone IS DISTINCT FROM OLD.buyer_phone
     OR NEW.payment_reference IS DISTINCT FROM OLD.payment_reference
-    OR NEW.escrow_released IS DISTINCT FROM OLD.escrow_released THEN
+    OR NEW.escrow_released IS DISTINCT FROM OLD.escrow_released
+    OR NEW.delivery_lat IS DISTINCT FROM OLD.delivery_lat
+    OR NEW.delivery_lng IS DISTINCT FROM OLD.delivery_lng
+    OR NEW.auto_confirm_date IS DISTINCT FROM OLD.auto_confirm_date
+    OR NEW.dispute_reason IS DISTINCT FROM OLD.dispute_reason
+    OR NEW.buyer_confirmed_at IS DISTINCT FROM OLD.buyer_confirmed_at
+    OR NEW.released_at IS DISTINCT FROM OLD.released_at THEN
     RAISE EXCEPTION 'Checkout and escrow fields cannot be changed by a client';
+  END IF;
+
+  IF auth.uid() = OLD.buyer_id AND (
+    NEW.tracking_number IS DISTINCT FROM OLD.tracking_number
+    OR NEW.shipped_at IS DISTINCT FROM OLD.shipped_at
+  ) THEN
+    RAISE EXCEPTION 'Only the seller may update shipment details';
+  END IF;
+  IF auth.uid() = OLD.seller_id AND (
+    NEW.tracking_number IS DISTINCT FROM OLD.tracking_number
+    OR NEW.shipped_at IS DISTINCT FROM OLD.shipped_at
+  ) AND NOT (OLD.status = 'en_preparation' AND NEW.status = 'expediee') THEN
+    RAISE EXCEPTION 'Shipment details may only be set while marking an order as shipped';
   END IF;
 
   IF NEW.status IS DISTINCT FROM OLD.status THEN
