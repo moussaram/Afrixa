@@ -139,6 +139,7 @@ BEGIN
   VALUES (p_order_id,order_row.buyer_id,order_row.seller_id,trim(p_reason),nullif(trim(p_evidence),''),'ouvert')
   RETURNING id INTO dispute_id;
 
+  PERFORM set_config('app.seller_wallet_flow', 'open_dispute', true);
   UPDATE public.orders SET status = 'litige' WHERE id = p_order_id;
   INSERT INTO public.notifications(user_id,title,message,type,order_id)
   VALUES (order_row.seller_id,'Litige ouvert sur une commande',
@@ -162,7 +163,7 @@ DECLARE
   product_row public.products%ROWTYPE;
 BEGIN
   IF auth.role() = 'service_role'
-     OR current_setting('app.seller_wallet_flow', true) = 'confirm_receipt' THEN
+     OR current_setting('app.seller_wallet_flow', true) IN ('confirm_receipt','open_dispute') THEN
     RETURN NEW;
   END IF;
   IF TG_OP = 'INSERT' THEN
@@ -227,12 +228,9 @@ BEGIN
   END IF;
 
   IF NEW.status IS DISTINCT FROM OLD.status THEN
-    IF auth.uid() = OLD.buyer_id AND NEW.status = 'livree' AND OLD.status = 'expediee' THEN RETURN NEW; END IF;
     IF auth.uid() = OLD.seller_id
       AND ((OLD.status = 'payee' AND NEW.status = 'en_preparation')
         OR (OLD.status = 'en_preparation' AND NEW.status = 'expediee')) THEN RETURN NEW; END IF;
-    IF auth.uid() = OLD.buyer_id AND NEW.status = 'litige'
-      AND OLD.status IN ('payee', 'en_preparation', 'expediee', 'livree') THEN RETURN NEW; END IF;
     RAISE EXCEPTION 'This order status transition must be performed through the authorized flow';
   END IF;
   RETURN NEW;
