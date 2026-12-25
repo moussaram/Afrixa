@@ -12,6 +12,21 @@ CREATE TABLE IF NOT EXISTS public.seller_wallet_ledger (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Adapt the already-deployed ledger schema (migration 20261118) without
+-- discarding historical order_release_credit entries.
+ALTER TABLE public.seller_wallet_ledger
+  ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+ALTER TABLE public.seller_wallet_ledger
+  ALTER COLUMN order_id DROP NOT NULL;
+ALTER TABLE public.seller_wallet_ledger
+  DROP CONSTRAINT IF EXISTS seller_wallet_ledger_entry_type_check;
+ALTER TABLE public.seller_wallet_ledger
+  ADD CONSTRAINT seller_wallet_ledger_entry_type_check
+  CHECK (entry_type IN (
+    'order_release_credit','sale_credit','withdrawal_debit',
+    'refund_debit','dispute_hold','dispute_release'
+  ));
+
 CREATE INDEX IF NOT EXISTS seller_wallet_ledger_seller_created_idx
   ON public.seller_wallet_ledger(seller_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS seller_wallet_ledger_order_idx
@@ -287,7 +302,7 @@ BEGIN
   -- Serialize concurrent withdrawals for this account.
   PERFORM 1 FROM auth.users WHERE id = seller FOR UPDATE;
   SELECT COALESCE(SUM(CASE
-    WHEN entry_type IN ('sale_credit','dispute_release') THEN amount
+    WHEN entry_type IN ('sale_credit','order_release_credit','dispute_release') THEN amount
     WHEN entry_type IN ('withdrawal_debit','refund_debit','dispute_hold') THEN -amount
     ELSE 0 END),0)::integer
   INTO available
@@ -322,7 +337,7 @@ SET search_path = public
 AS $fn$
   SELECT jsonb_build_object(
     'total_gains', COALESCE((SELECT SUM(amount) FROM public.seller_wallet_ledger
-      WHERE seller_id = auth.uid() AND entry_type = 'sale_credit'), 0),
+      WHERE seller_id = auth.uid() AND entry_type IN ('sale_credit','order_release_credit')), 0),
     'available_balance', COALESCE((SELECT SUM(CASE
       WHEN entry_type IN ('sale_credit','dispute_release') THEN amount
       WHEN entry_type IN ('withdrawal_debit','refund_debit','dispute_hold') THEN -amount
