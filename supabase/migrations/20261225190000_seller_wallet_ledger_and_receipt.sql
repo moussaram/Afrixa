@@ -24,7 +24,7 @@ ALTER TABLE public.seller_wallet_ledger
   ADD CONSTRAINT seller_wallet_ledger_entry_type_check
   CHECK (entry_type IN (
     'order_release_credit','sale_credit','withdrawal_debit',
-    'refund_debit','dispute_hold','dispute_release'
+    'refund_debit','dispute_hold','dispute_release','withdrawal_restore'
   ));
 
 CREATE INDEX IF NOT EXISTS seller_wallet_ledger_seller_created_idx
@@ -310,7 +310,7 @@ BEGIN
   -- Serialize concurrent withdrawals for this account.
   PERFORM 1 FROM auth.users WHERE id = seller FOR UPDATE;
   SELECT COALESCE(SUM(CASE
-    WHEN entry_type IN ('sale_credit','order_release_credit','dispute_release') THEN amount
+    WHEN entry_type IN ('sale_credit','order_release_credit','dispute_release','withdrawal_restore') THEN amount
     WHEN entry_type IN ('withdrawal_debit','refund_debit','dispute_hold') THEN -amount
     ELSE 0 END),0)::integer
   INTO available
@@ -336,6 +336,57 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.request_seller_wallet_withdrawal(integer,text,text,text,text,text,text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.settle_seller_wallet_withdrawal(
+  p_withdrawal_id uuid,
+  p_status text,
+  p_payout_reference text DEFAULT NULL,
+  p_admin_note text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $fn$
+DECLARE
+  withdrawal_row public.seller_wallet_withdrawals%ROWTYPE;
+BEGIN
+  IF p_status NOT IN ('processing','envoye','echec','refuse') THEN
+    RAISE EXCEPTION 'Invalid withdrawal settlement status';
+  END IF;
+  SELECT * INTO withdrawal_row FROM public.seller_wallet_withdrawals
+    WHERE id = p_withdrawal_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Withdrawal request not found'; END IF;
+
+  IF withdrawal_row.status IN ('envoye','echec','refuse') THEN
+    IF withdrawal_row.status = p_status THEN
+      RETURN jsonb_build_object('success',true,'already_settled',true);
+    END IF;
+    RAISE EXCEPTION 'Withdrawal has already been settled';
+  END IF;
+
+  UPDATE public.seller_wallet_withdrawals
+  SET status = p_status,
+      payout_reference = nullif(trim(p_payout_reference),''),
+      admin_note = nullif(trim(p_admin_note),''),
+      updated_at = now()
+  WHERE id = p_withdrawal_id;
+
+  IF p_status IN ('echec','refuse') THEN
+    INSERT INTO public.seller_wallet_ledger
+      (seller_id,order_id,entry_type,amount,idempotency_key,description)
+    VALUES
+      (withdrawal_row.seller_id,NULL,'withdrawal_restore',withdrawal_row.amount,
+       'seller-withdrawal-restore:'||withdrawal_row.id::text,
+       'Montant restitué après échec ou refus du retrait')
+    ON CONFLICT (idempotency_key) DO NOTHING;
+  END IF;
+
+  RETURN jsonb_build_object('success',true,'status',p_status);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.settle_seller_wallet_withdrawal(uuid,text,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.settle_seller_wallet_withdrawal(uuid,text,text,text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.get_my_seller_wallet_summary()
 RETURNS jsonb
