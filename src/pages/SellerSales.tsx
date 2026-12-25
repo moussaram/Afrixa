@@ -140,7 +140,7 @@ const SellerSales = () => {
 
   const handleShip = async (order: SellerOrder) => {
     try {
-      const { error } = await supabase.from('orders').update({ status: 'expediee' }).eq('id', order.id).eq('status', 'en_preparation');
+      const { error } = await supabase.from('orders').update({ status: 'expediee', tracking_number: trackingNumber.trim() || null, shipped_at: new Date().toISOString() }).eq('id', order.id).eq('status', 'en_preparation');
       if (error) throw error;
       setOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: 'expediee' as OrderStatus } : o));
       setShowShipModal(false); setSelectedOrder(null); setTrackingNumber('');
