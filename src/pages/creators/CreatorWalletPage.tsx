@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -19,6 +20,7 @@ const WITHDRAWAL_STATUS: Record<string, string> = {
 };
 
 const CreatorWalletPage = () => {
+  const navigate = useNavigate();
   const { wallet, earnings, withdrawals, settings, loading, error, requestWithdrawal } = useCreatorEarnings();
   const [open, setOpen] = useState(false);
   const [operator, setOperator] = useState('');
@@ -74,9 +76,14 @@ const CreatorWalletPage = () => {
         <>
           <CreatorWallet balance={wallet?.balance} pending={wallet?.pending} totalEarned={wallet?.total_earned} />
           {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] sm:w-auto" onClick={openWithdrawal}>
-            Retirer mes gains
-          </Button>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] sm:w-auto" onClick={openWithdrawal}>
+              Retirer mes gains
+            </Button>
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => navigate('/coins')}>
+              Acheter des coins pour cadeaux et Afrixa Pay
+            </Button>
+          </div>
           <p className="text-xs text-[#9CA3AF]">
             Minimum {formatFCFA(minimum)} · {settings?.withdrawal_daily_limit ?? 3} retraits par jour maximum.
           </p>
