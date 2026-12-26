@@ -219,8 +219,9 @@ export default function LiveViewer() {
     } catch (giftError) {
       const message = giftError instanceof Error ? giftError.message : '';
       if (/Solde de coins insuffisant/i.test(message)) {
-        toast.error('Solde de Coins insuffisant. Recharge ton solde pour envoyer ce cadeau.');
-        navigate('/coins');
+        const missingCoins = Math.max(1, gift.price_coins - coins.wallet.balance);
+        toast.error(`Il te manque ${missingCoins} coins. L’assistant va proposer une recharge adaptée.`);
+        navigate('/coins', { state: { requiredCoins: missingCoins, purpose: 'gift', giftName: gift.name } });
         return;
       }
       console.error('Unable to send gift', giftError);
