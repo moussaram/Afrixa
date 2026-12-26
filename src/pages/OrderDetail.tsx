@@ -70,9 +70,19 @@ const OrderDetail = () => {
 
   const handleDispute = () => {
     if (!disputeReason) return toast.error('Choisissez une raison');
-    setOrder(prev => ({ ...prev, status: 'litige' }));
+    if (disputeDesc.trim().length < 20) return toast.error('Décrivez le problème avec au moins 20 caractères.');
+    const topic = disputeReason === 'Colis non reçu' ? 'product_not_received'
+      : ['Produit endommagé', 'Produit différent'].includes(disputeReason) ? 'product_not_as_described'
+      : 'marketplace_other';
+    const params = new URLSearchParams({
+      category: 'marketplace',
+      topic,
+      reference: orderId ?? order.orderNumber,
+      subject: `Litige concernant la commande ${order.orderNumber}`,
+      details: `Motif : ${disputeReason}\n\nDescription : ${disputeDesc.trim()}`,
+    });
     setShowDisputeModal(false);
-    toast.success('Litige ouvert. Notre équipe vous contactera sous 24h.');
+    navigate(`/help-support?${params.toString()}`);
   };
 
   const handleReview = () => {
@@ -158,7 +168,7 @@ const OrderDetail = () => {
               <img loading="lazy" src={order.sellerAvatar} alt="" className="w-10 h-10 rounded-full" />
               <span className="text-sm font-medium text-foreground">{order.sellerName}</span>
             </div>
-            <button className="px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold flex items-center gap-1">
+            <button onClick={() => navigate(`/help-support?category=marketplace&topic=marketplace_other&reference=${encodeURIComponent(orderId ?? order.orderNumber)}`)} className="px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold flex items-center gap-1">
               <MessageCircle className="w-3 h-3" /> Contacter
             </button>
           </div>
@@ -269,7 +279,7 @@ const OrderDetail = () => {
           <div className="fixed inset-x-4 top-1/2 -translate-y-1/2 z-50 bg-[#1A1A2E] rounded-2xl p-6 space-y-4 max-h-[80vh] overflow-y-auto">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-[#EF4444]" />
-              <h3 className="text-lg font-bold text-foreground">Ouvrir un litige</h3>
+              <h3 className="text-lg font-bold text-foreground">Signaler un problème de commande</h3>
             </div>
             <div className="space-y-2">
               {['Colis non reçu', 'Produit endommagé', 'Produit différent', 'Autre'].map(r => (
@@ -295,7 +305,7 @@ const OrderDetail = () => {
               onClick={handleDispute}
               className="w-full py-3 rounded-xl bg-[#EF4444] text-white font-semibold text-sm"
             >
-              Ouvrir un litige
+              Continuer vers le support
             </button>
           </div>
         </>
