@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Gem, Gift, History, RefreshCw, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,6 +46,9 @@ const transactionLabel = (type: string) => {
 
 const Coins = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const rechargeIntent = (location.state as { requiredCoins?: number; purpose?: 'gift' | 'afrixa_pay'; giftName?: string } | null) ?? {};
+  const requiredCoins = Math.max(0, Number(rechargeIntent.requiredCoins) || 0);
   const { user } = useAuth();
   const { wallet, packs, gifts, purchases, transactions, loading, error, refresh } = useCoins();
   const [selectedPack, setSelectedPack] = useState<string | null>(null);
@@ -54,6 +57,17 @@ const Coins = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const activePack = packs.find((pack) => pack.id === selectedPack) ?? null;
+
+  // Recommendation deterministe : choisir le pack actif le plus petit qui couvre le manque.
+  // Le backend reste l'autorite sur le prix, le paiement et le credit du portefeuille.
+  const recommendedPack = requiredCoins > 0
+    ? [...packs].filter((pack) => pack.coins >= requiredCoins).sort((a, b) => a.coins - b.coins || a.price_fcfa - b.price_fcfa)[0]
+    : null;
+
+  useEffect(() => {
+    if (requiredCoins <= 0 || loading || !recommendedPack || selectedPack) return;
+    setSelectedPack(recommendedPack.id);
+  }, [requiredCoins, loading, recommendedPack?.id, selectedPack]);
 
   // Retour de FedaPay : la confirmation arrive par webhook, on rafraichit.
   useEffect(() => {
@@ -96,6 +110,23 @@ const Coins = () => {
   return (
     <main className="min-h-screen bg-background px-4 pb-24 pt-8">
       <h1 className="text-2xl font-black">Afrixa Coins</h1>
+
+      {requiredCoins > 0 && (
+        <section className="mt-4 rounded-2xl border border-primary/30 bg-primary/10 p-4">
+          <p className="font-bold">Assistant de recharge intelligente</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {rechargeIntent.purpose === 'gift'
+              ? `Il te manque ${requiredCoins.toLocaleString('fr-FR')} coins${rechargeIntent.giftName ? ` pour envoyer ${rechargeIntent.giftName}` : ' pour ce cadeau'}.`
+              : `Il te manque ${requiredCoins.toLocaleString('fr-FR')} coins pour continuer ce paiement Afrixa Pay.`}
+          </p>
+          {recommendedPack ? (
+            <p className="mt-2 text-sm font-semibold">Pack recommandé : {recommendedPack.name} — {recommendedPack.coins.toLocaleString('fr-FR')} coins à {formatFCFA(recommendedPack.price_fcfa)}.</p>
+          ) : (
+            <p className="mt-2 text-sm">Aucun pack ne couvre exactement ce besoin. Choisis un pack ci-dessous.</p>
+          )}
+          {recommendedPack && <Button size="sm" className="mt-3" onClick={() => openCheckout(recommendedPack.id)}>Recharger avec le pack recommandé</Button>}
+        </section>
+      )}
 
       <section className="mt-5 rounded-2xl bg-gradient-to-br from-primary/20 via-primary/10 to-transparent p-5 border border-primary/20">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
