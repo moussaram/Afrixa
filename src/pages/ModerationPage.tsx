@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/useAuth';
+import { VideoReviewQueue } from '@/components/moderation/VideoReviewQueue';
 
 type Report = {
   id: string;
@@ -133,6 +134,10 @@ const ModerationPage = () => {
           <RefreshCw className="h-4 w-4" />
         </Button>
       </div>
+
+      {allowed && <VideoReviewQueue />}
+
+      <h2 className="mt-6 text-lg font-bold">Signalements</h2>
 
       <div className="mt-4 flex flex-wrap gap-2">
         {[
