@@ -13,7 +13,8 @@ import { createCloudflareUpload, refreshCloudflareVideoStatus, removeFailedCloud
 interface PostEditorProps {
   mediaUrl: string | null;
   mediaType: 'video' | 'photo';
-  selectedSound?: { title: string; artist: string } | null;
+  selectedSound?: { id: string; title: string; artist: string | null } | null;
+  soundVolume: number;
   onBack: () => void;
 }
 
@@ -33,7 +34,7 @@ const locationSuggestions = [
   { id: '8', name: 'Douala, Cameroun', flag: '🇨🇲' },
 ];
 
-export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostEditorProps) => {
+export const PostEditor = ({ mediaUrl, mediaType, selectedSound, soundVolume, onBack }: PostEditorProps) => {
   const navigate = useNavigate();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [step, setStep] = useState<Step>('details');
@@ -52,6 +53,7 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
   const [allowDuet, setAllowDuet] = useState(true);
   const [allowStitch, setAllowStitch] = useState(true);
   const [allowDownload, setAllowDownload] = useState(false);
+  const [allowSoundReuse, setAllowSoundReuse] = useState(true);
   
   // Cover/thumbnail
   const [coverIndex, setCoverIndex] = useState(0);
@@ -122,10 +124,18 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
         allow_stitch: allowStitch,
         allow_download: allowDownload,
         comments_disabled: !allowComments,
+        allow_sound_reuse: allowSoundReuse,
       }).eq('id', session.videoId);
       if (optionsError) {
         console.error('Unable to save video options', optionsError);
         toast.error('La vidéo est envoyée, mais ses réglages n’ont pas été enregistrés.');
+      }
+
+      if (selectedSound) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error: soundError } = await (supabase as any).from('videos')
+          .update({ sound_id: selectedSound.id, sound_volume: soundVolume }).eq('id', session.videoId);
+        if (soundError) toast.error('Ce son n’a pas pu être ajouté à la vidéo.');
       }
 
       try {
@@ -448,6 +458,7 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
                   { label: 'Commentaires', desc: 'Permettre aux utilisateurs de commenter', icon: MessageCircle, value: allowComments, set: setAllowComments },
                   { label: 'Duo', desc: 'Permettre les vidéos en duo', icon: Share2, value: allowDuet, set: setAllowDuet },
                   { label: 'Stitch', desc: 'Permettre les vidéos stitch', icon: Eye, value: allowStitch, set: setAllowStitch },
+                  { label: 'Réutilisation du son', desc: 'Les autres peuvent utiliser le son original', icon: Music, value: allowSoundReuse, set: setAllowSoundReuse },
                   { label: 'Téléchargement', desc: 'Permettre le téléchargement de la vidéo', icon: Download, value: allowDownload, set: setAllowDownload },
                 ].map(item => (
                   <div key={item.label} className="flex items-center gap-4 p-4">

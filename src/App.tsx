@@ -100,6 +100,7 @@ const AppContent = () => {
           <Route path="/upload-video" element={<UploadVideo />} />
           <Route path="/search" element={<SearchAdvanced />} />
           <Route path="/sounds" element={<Sounds />} />
+          <Route path="/sounds/:soundId" element={<Sounds />} />
           <Route path="/premium" element={<Premium />} />
           <Route path="/coins" element={<Coins />} />
           <Route path="/ads" element={<AdsManager />} />

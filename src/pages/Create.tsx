@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { X, Music, Upload, Check, RotateCcw, Radio } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useCamera } from '@/hooks/useCamera';
 import { CameraPreview } from '@/components/create/CameraPreview';
@@ -16,6 +16,7 @@ import { SoundLibrary, type Sound } from '@/components/create/SoundLibrary';
 import { TimerSelector } from '@/components/create/TimerSelector';
 import { PostEditor } from '@/components/create/PostEditor';
 import { toast } from 'sonner';
+import { attachAudio, listSounds } from '@/lib/sounds';
 
 type CreateStep = 'capture' | 'edit';
 
@@ -46,7 +47,29 @@ const Create = () => {
   // Selected media
   const [selectedEffect, setSelectedEffect] = useState<Effect | null>(null);
   const [selectedSound, setSelectedSound] = useState<Sound | null>(null);
-  const [soundVolume, setSoundVolume] = useState(50);
+  const [soundVolume, setSoundVolume] = useState(80);
+  const [searchParams] = useSearchParams();
+  const requestedSound = searchParams.get('sound');
+
+  // Arrivee depuis "Utiliser ce son".
+  useEffect(() => {
+    if (!requestedSound) return;
+    void listSounds('popular', '', requestedSound)
+      .then(([sound]) => {
+        if (sound?.available && sound.allow_reuse) setSelectedSound(sound);
+        else toast.error('Ce son n’est pas disponible');
+      })
+      .catch(() => toast.error('Son indisponible'));
+  }, [requestedSound]);
+
+  // Le son choisi est joue pendant l'enregistrement pour se synchroniser.
+  useEffect(() => {
+    if (!camera.isRecording || camera.isPaused || !selectedSound?.audio_url) return;
+    const audio = new Audio();
+    audio.loop = true;
+    audio.oncanplay = () => { void audio.play().catch(() => {}); };
+    return attachAudio(audio, selectedSound.audio_url);
+  }, [camera.isRecording, camera.isPaused, selectedSound]);
   
   // Captured content
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
@@ -164,6 +187,7 @@ const Create = () => {
         mediaUrl={recordedMediaUrl}
         mediaType={mediaType}
         selectedSound={selectedSound}
+        soundVolume={soundVolume}
         onBack={() => setCreateStep('capture')}
       />
     );
