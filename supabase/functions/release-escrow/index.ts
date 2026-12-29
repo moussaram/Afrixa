@@ -60,7 +60,11 @@ Deno.serve(async (req) => {
       .select('id, buyer_id, seller_id, seller_amount, commission_amount, payment_operator, status, escrow_released')
       .eq('id', orderId).maybeSingle();
     if (orderError) throw orderError;
-    if (!order || order.buyer_id !== buyerId) return json({ error: 'order_not_found' }, 404);
+    // L'acheteur, ou un moderateur apres arbitrage d'un litige.
+    const { data: moderator, error: moderatorError } = await admin.from('platform_admins')
+      .select('user_id').eq('user_id', buyerId).maybeSingle();
+    if (moderatorError) throw moderatorError;
+    if (!order || (order.buyer_id !== buyerId && !moderator)) return json({ error: 'order_not_found' }, 404);
     if (order.status !== 'livree') return json({ error: 'order_not_delivered' }, 409);
     if (order.escrow_released) return json({ error: 'escrow_already_released' }, 409);
 

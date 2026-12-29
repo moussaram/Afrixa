@@ -1,338 +1,223 @@
-import { useState } from 'react';
-import { ArrowLeft, MessageCircle, Check, X, Star, AlertTriangle } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Star } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { useAuth } from '@/contexts/useAuth';
+import { createFedaPayCheckout } from '@/lib/fedapay';
+import { db, fcfa, orderAction, orderNumber, releaseEscrow, statusLabels, type Order } from '@/lib/orders';
 
-type OrderStatus = 'en_attente' | 'payee' | 'en_preparation' | 'expediee' | 'livree' | 'terminee' | 'litige' | 'annulee';
+interface Entry { id: string; message: string | null; status: string; created_at: string }
+interface Dispute { id: string; reason: string; status: string; buyer_evidence: string | null; seller_evidence: string | null; admin_decision: string | null }
+type Form = 'ship' | 'cancel' | 'dispute' | 'evidence' | null;
 
-const statusConfig: Record<OrderStatus, { label: string; color: string; emoji: string }> = {
-  en_attente: { label: 'En attente', color: 'text-[#F59E0B]', emoji: '🟡' },
-  payee: { label: 'Payée', color: 'text-[#3B82F6]', emoji: '🔵' },
-  en_preparation: { label: 'En préparation', color: 'text-[#3B82F6]', emoji: '🔵' },
-  expediee: { label: 'Expédiée', color: 'text-[#7C3AED]', emoji: '🟣' },
-  livree: { label: 'Livrée', color: 'text-[#34D399]', emoji: '🟢' },
-  terminee: { label: 'Terminée', color: 'text-[#10B981]', emoji: '✅' },
-  litige: { label: 'Litige', color: 'text-[#EF4444]', emoji: '🔴' },
-  annulee: { label: 'Annulée', color: 'text-[#6B7280]', emoji: '⚫' },
+const formTexts = {
+  ship: { title: 'Infos de livraison (livreur, téléphone, n° de suivi)', button: 'Marquer comme expédiée' },
+  cancel: { title: "Motif de l'annulation (obligatoire)", button: "Confirmer l'annulation" },
+  dispute: { title: 'Explique le problème', button: 'Ouvrir le litige' },
+  evidence: { title: 'Ta version et tes preuves', button: 'Envoyer' },
 };
 
-const allSteps: OrderStatus[] = ['en_attente', 'payee', 'en_preparation', 'expediee', 'livree', 'terminee'];
-
-const mockOrder = {
-  id: '1',
-  orderNumber: '#AFR-847291',
-  productName: 'Robe Wax Ankara Premium',
-  productImage: 'https://images.unsplash.com/photo-1590735213920-68192a487bc2?w=400&h=500&fit=crop',
-  sellerName: '@afrifashion',
-  sellerAvatar: 'https://i.pravatar.cc/100?img=1',
-  quantity: 1,
-  unitPrice: 15000,
-  totalPrice: 15000,
-  currency: 'FCFA',
-  paymentOperator: 'Orange Money',
-  paymentReference: 'TXN-OM-20240115-8472',
-  buyerPhone: '07XXXXXXXX',
-  deliveryAddress: 'Cocody, Abidjan, Côte d\'Ivoire',
-  deliveryMethod: 'yango' as 'yango' | 'pickup',
-  sellerAddress: 'Boutique AfriFashion, Plateau, Abidjan',
-  buyerNote: 'Taille M s\'il vous plaît',
-  status: 'expediee' as OrderStatus,
-  createdAt: '2024-01-15T10:30:00Z',
-  timeline: [
-    { status: 'en_attente', message: 'Commande créée', date: '15 Jan 2024 · 10:30' },
-    { status: 'payee', message: 'Paiement confirmé', date: '15 Jan 2024 · 10:31' },
-    { status: 'en_preparation', message: 'Le vendeur prépare votre commande', date: '15 Jan 2024 · 14:00' },
-    { status: 'expediee', message: 'Commande expédiée', date: '16 Jan 2024 · 09:00' },
-  ],
-};
+const card = 'p-4 rounded-2xl bg-card/30 border border-border/20 space-y-2';
+const primary = 'w-full py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm disabled:opacity-50';
+const danger = 'w-full py-3 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20 font-semibold text-sm disabled:opacity-50';
 
 const OrderDetail = () => {
   const navigate = useNavigate();
   const { orderId } = useParams();
-  const [order, setOrder] = useState(mockOrder);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [showDisputeModal, setShowDisputeModal] = useState(false);
-  const [showReviewModal, setShowReviewModal] = useState(false);
-  const [disputeReason, setDisputeReason] = useState('');
-  const [disputeDesc, setDisputeDesc] = useState('');
+  const { user } = useAuth();
+  const [order, setOrder] = useState<Order | null>(null);
+  const [timeline, setTimeline] = useState<Entry[]>([]);
+  const [dispute, setDispute] = useState<Dispute | null>(null);
+  const [other, setOther] = useState('');
+  const [reviewed, setReviewed] = useState(false);
   const [rating, setRating] = useState(0);
-  const [reviewComment, setReviewComment] = useState('');
+  const [comment, setComment] = useState('');
+  const [form, setForm] = useState<Form>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  const currentStepIdx = allSteps.indexOf(order.status);
+  const load = useCallback(async () => {
+    if (!user || !orderId) { setLoading(false); return; }
+    const { data } = await db.from('orders').select('*').eq('id', orderId).maybeSingle();
+    setOrder(data);
+    if (data) {
+      const otherId = data.buyer_id === user.id ? data.seller_id : data.buyer_id;
+      const [entries, disputes, profile, review] = await Promise.all([
+        db.from('order_timeline').select('*').eq('order_id', orderId).order('created_at'),
+        db.from('disputes').select('*').eq('order_id', orderId).order('created_at', { ascending: false }).limit(1),
+        db.from('public_profiles').select('username').eq('user_id', otherId).maybeSingle(),
+        db.from('reviews').select('id').eq('order_id', orderId).limit(1),
+      ]);
+      setTimeline(entries.data ?? []);
+      setDispute(disputes.data?.[0] ?? null);
+      setOther(profile.data?.username ?? 'utilisateur');
+      setReviewed(Boolean(review.data?.length));
+    }
+    setLoading(false);
+  }, [user, orderId]);
 
-  const handleConfirmReceived = () => {
-    setOrder(prev => ({ ...prev, status: 'livree' }));
-    setShowConfirmModal(false);
-    toast.success('Réception confirmée ! Merci 🎉');
-    setTimeout(() => setShowReviewModal(true), 500);
+  useEffect(() => { void load(); }, [load]);
+
+  if (loading) return <p className="p-6 text-sm text-muted-foreground">Chargement…</p>;
+  if (!order || !user) return <p className="p-6 text-sm text-muted-foreground">Commande introuvable.</p>;
+
+  const isBuyer = order.buyer_id === user.id;
+  const status = statusLabels[order.status];
+
+  const run = async (task: () => Promise<void>, success: string) => {
+    setBusy(true);
+    try {
+      await task();
+      toast.success(success);
+      setForm(null);
+      setText('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Action impossible');
+    } finally {
+      await load();
+      setBusy(false);
+    }
   };
 
-  const handleDispute = () => {
-    if (!disputeReason) return toast.error('Choisissez une raison');
-    setOrder(prev => ({ ...prev, status: 'litige' }));
-    setShowDisputeModal(false);
-    toast.success('Litige ouvert. Notre équipe vous contactera sous 24h.');
+  const release = async () => {
+    try {
+      await releaseEscrow(order.id);
+    } catch {
+      toast.error('Réception enregistrée, mais le versement au vendeur a échoué. Contacte le support.');
+    }
   };
 
-  const handleReview = () => {
-    if (rating === 0) return toast.error('Sélectionnez une note');
-    setShowReviewModal(false);
-    toast.success('Merci pour votre avis ! ⭐');
+  const submitForm = () => {
+    if (form === 'ship') return run(() => orderAction(order.id, 'ship', text), 'Commande expédiée');
+    if (form === 'cancel') return run(() => orderAction(order.id, 'cancel', text), 'Commande annulée');
+    if (form === 'dispute') return run(() => orderAction(order.id, 'dispute', text), 'Litige ouvert');
+    if (form === 'evidence' && dispute) {
+      return run(async () => {
+        const { error } = await db.from('disputes')
+          .update(isBuyer ? { buyer_evidence: text } : { seller_evidence: text }).eq('id', dispute.id);
+        if (error) throw new Error(error.message);
+      }, 'Ajouté au litige');
+    }
   };
 
-  const sc = statusConfig[order.status];
+  const pay = () => run(async () => {
+    const checkout = await createFedaPayCheckout(order.id);
+    window.location.assign(checkout.checkoutUrl);
+  }, 'Redirection vers FedaPay…');
+
+  const sendReview = () => run(async () => {
+    if (!rating) throw new Error('Choisis une note');
+    const { error } = await db.from('reviews').insert({
+      order_id: order.id, buyer_id: order.buyer_id, seller_id: order.seller_id, rating, comment: comment.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+  }, 'Merci pour ton avis');
+
+  const canCancel = isBuyer
+    ? ['en_attente', 'payee'].includes(order.status)
+    : ['en_attente', 'payee', 'en_preparation'].includes(order.status);
 
   return (
-    <div className="min-h-screen bg-[#0A0A0F] pb-20">
+    <div className="min-h-screen bg-background pb-24">
       <header className="sticky top-0 z-40 glass border-b border-border/30">
         <div className="flex items-center gap-3 px-4 py-4">
-          <button onClick={() => navigate(-1)} className="p-1">
-            <ArrowLeft className="w-6 h-6 text-foreground" />
-          </button>
-          <div className="flex-1">
-            <h1 className="text-sm font-bold text-foreground">{order.orderNumber}</h1>
-            <p className={cn('text-xs font-semibold', sc.color)}>{sc.emoji} {sc.label}</p>
+          <button onClick={() => navigate(-1)} className="p-1"><ArrowLeft className="w-6 h-6 text-foreground" /></button>
+          <div>
+            <h1 className="text-sm font-bold text-foreground">{orderNumber(order.id)}</h1>
+            <p className={cn('text-xs font-semibold', status?.color)}>{status?.label ?? order.status}</p>
           </div>
         </div>
       </header>
 
       <div className="px-4 py-4 space-y-4">
-        {/* Timeline */}
-        <div className="p-4 rounded-2xl bg-[#1A1A2E] border border-border/20">
-          <h3 className="text-sm font-semibold text-foreground mb-4">Suivi de commande</h3>
-          <div className="space-y-0">
-            {allSteps.map((step, i) => {
-              const isPast = i <= currentStepIdx;
-              const isCurrent = i === currentStepIdx;
-              const timelineEntry = order.timeline.find(t => t.status === step);
-              const stepLabel = statusConfig[step];
-              return (
-                <div key={step} className="flex gap-3">
-                  <div className="flex flex-col items-center">
-                    <div className={cn(
-                      'w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-all',
-                      isPast ? 'bg-[#7C3AED]' : 'border-2 border-muted bg-transparent'
-                    )}>
-                      {isPast && <Check className="w-3 h-3 text-white" />}
-                    </div>
-                    {i < allSteps.length - 1 && (
-                      <div className={cn('w-0.5 h-8', isPast ? 'bg-[#7C3AED]' : 'bg-muted')} />
-                    )}
-                  </div>
-                  <div className="pb-6">
-                    <p className={cn('text-sm font-medium', isPast ? 'text-foreground' : 'text-muted-foreground')}>
-                      {stepLabel.label}
-                    </p>
-                    {timelineEntry && (
-                      <p className="text-xs text-muted-foreground">{timelineEntry.date}</p>
-                    )}
-                    {isCurrent && !isPast && (
-                      <p className="text-xs text-muted-foreground italic">En attente</p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <div className={card}>
+          <p className="text-sm font-semibold text-foreground">{order.product_name}</p>
+          <p className="text-xs text-muted-foreground">
+            Qté {order.quantity}{order.variant_label && ` · ${order.variant_label}`} · {isBuyer ? 'Vendeur' : 'Acheteur'} : @{other}
+          </p>
+          <p className="text-sm font-bold text-primary">{fcfa(order.total_price)}</p>
+          {!isBuyer && <p className="text-xs text-muted-foreground">Tu recevras {fcfa(order.seller_amount)}</p>}
         </div>
 
-        {/* Product */}
-        <div className="p-4 rounded-2xl bg-[#1A1A2E] border border-border/20">
-          <h3 className="text-sm font-semibold text-foreground mb-3">Produit</h3>
-          <div className="flex gap-3">
-            <img loading="lazy" src={order.productImage} alt={order.productName} className="w-16 h-16 rounded-xl object-cover" />
-            <div>
-              <p className="text-sm font-semibold text-foreground">{order.productName}</p>
-              <p className="text-xs text-muted-foreground">Qté: {order.quantity}</p>
-              <p className="text-sm font-bold text-primary mt-1">{order.totalPrice.toLocaleString()} {order.currency}</p>
+        <div className={card}>
+          <h3 className="text-sm font-semibold text-foreground">Livraison</h3>
+          <p className="text-xs text-muted-foreground">{order.delivery_address || 'Adresse non renseignée'}</p>
+          {!isBuyer && order.buyer_phone && <p className="text-xs text-muted-foreground">Téléphone : {order.buyer_phone}</p>}
+          {order.buyer_note && <p className="text-xs text-muted-foreground">Note : {order.buyer_note}</p>}
+          {order.delivery_note && <p className="text-xs text-foreground">Suivi : {order.delivery_note}</p>}
+        </div>
+
+        <div className={card}>
+          <h3 className="text-sm font-semibold text-foreground">Historique</h3>
+          {timeline.map(entry => (
+            <div key={entry.id}>
+              <p className="text-xs text-foreground">{entry.message ?? entry.status}</p>
+              <p className="text-[10px] text-muted-foreground">{new Date(entry.created_at).toLocaleString('fr-FR')}</p>
             </div>
-          </div>
+          ))}
         </div>
 
-        {/* Seller */}
-        <div className="p-4 rounded-2xl bg-[#1A1A2E] border border-border/20">
-          <h3 className="text-sm font-semibold text-foreground mb-3">Vendeur</h3>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <img loading="lazy" src={order.sellerAvatar} alt="" className="w-10 h-10 rounded-full" />
-              <span className="text-sm font-medium text-foreground">{order.sellerName}</span>
-            </div>
-            <button className="px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold flex items-center gap-1">
-              <MessageCircle className="w-3 h-3" /> Contacter
-            </button>
-          </div>
-        </div>
+        {order.refund_status && (
+          <p className="text-xs text-amber-400">
+            {order.refund_status === 'rembourse' ? 'Acheteur remboursé.' : "Remboursement de l'acheteur en attente."}
+          </p>
+        )}
 
-        {/* Delivery & Payment */}
-        <div className="p-4 rounded-2xl bg-[#1A1A2E] border border-border/20 space-y-2">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-foreground">Détails</h3>
-            {order.deliveryMethod === 'yango' && (
-              <span className="px-2 py-0.5 rounded-full bg-[#FF6B00] text-[10px] font-bold text-white">
-                🛵 Yango
-              </span>
-            )}
-          </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-muted-foreground">Livraison</span>
-            <span className="text-foreground">
-              {order.deliveryMethod === 'yango' ? '🛵 Yango Livraison' : '🤝 Retrait en main propre'}
-            </span>
-          </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-muted-foreground">Adresse</span>
-            <span className="text-foreground text-right max-w-[60%]">{order.deliveryAddress}</span>
-          </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-muted-foreground">Paiement</span>
-            <span className="text-foreground">{order.paymentOperator}</span>
-          </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-muted-foreground">Référence</span>
-            <span className="text-foreground font-mono">{order.paymentReference}</span>
-          </div>
-          {order.deliveryMethod === 'yango' && (
-            <a
-              href={`https://ya.cc/maps/?rtext=${encodeURIComponent(order.sellerAddress)}~${encodeURIComponent(order.deliveryAddress)}&rtt=auto`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-3 w-full py-2.5 rounded-xl bg-[#FF6B00] text-white font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#ff7a1a] transition-colors"
-            >
-              🛵 Ouvrir Yango
-            </a>
-          )}
-        </div>
-
-        {/* Escrow info */}
-        {['payee', 'en_preparation', 'expediee'].includes(order.status) && (
-          <div className="p-4 rounded-2xl bg-[#0c1a2e] border border-[#3B82F6]/30">
-            <p className="text-xs text-[#3B82F6]">
-              🔒 Votre argent est sécurisé. Il sera versé au vendeur après votre confirmation de réception.
-            </p>
+        {dispute && (
+          <div className={card}>
+            <h3 className="text-sm font-semibold text-foreground">Litige {dispute.status === 'resolu' ? 'résolu' : 'en cours'}</h3>
+            <p className="text-xs text-muted-foreground">Motif : {dispute.reason}</p>
+            {dispute.buyer_evidence && <p className="text-xs text-muted-foreground">Acheteur : {dispute.buyer_evidence}</p>}
+            {dispute.seller_evidence && <p className="text-xs text-muted-foreground">Vendeur : {dispute.seller_evidence}</p>}
+            {dispute.admin_decision && <p className="text-xs text-foreground">Décision : {dispute.admin_decision}</p>}
+            {dispute.status === 'ouvert' && <button onClick={() => setForm('evidence')} className="text-xs font-semibold text-primary">Ajouter ma version</button>}
           </div>
         )}
 
-        {/* Action buttons */}
-        {order.status === 'expediee' && (
-          <div className="space-y-3">
-            <button
-              onClick={() => setShowConfirmModal(true)}
-              className="w-full py-3 rounded-xl bg-emerald-500 text-white font-semibold text-sm"
-            >
-              ✅ J'ai reçu ma commande
-            </button>
-            <button
-              onClick={() => setShowDisputeModal(true)}
-              className="w-full py-3 rounded-xl bg-[#EF4444]/10 text-[#EF4444] font-semibold text-sm border border-[#EF4444]/20"
-            >
-              ❌ Je n'ai pas reçu
-            </button>
+        {isBuyer && order.status === 'en_attente' && <button disabled={busy} onClick={pay} className={primary}>Payer maintenant</button>}
+        {!isBuyer && order.status === 'payee' && (
+          <button disabled={busy} onClick={() => run(() => orderAction(order.id, 'prepare'), 'Commande en préparation')} className={primary}>Préparer la commande</button>
+        )}
+        {!isBuyer && order.status === 'en_preparation' && <button onClick={() => setForm('ship')} className={primary}>Expédier</button>}
+        {isBuyer && order.status === 'expediee' && (
+          <button disabled={busy} className={primary} onClick={() => {
+            if (!confirm('Confirmer la réception ? Le vendeur sera payé.')) return;
+            void run(async () => { await orderAction(order.id, 'receive'); await release(); }, 'Réception confirmée');
+          }}>J'ai reçu ma commande</button>
+        )}
+        {isBuyer && ['payee', 'en_preparation', 'expediee'].includes(order.status) && (
+          <button onClick={() => setForm('dispute')} className={danger}>Signaler un problème</button>
+        )}
+        {canCancel && <button onClick={() => setForm('cancel')} className={danger}>Annuler la commande</button>}
+
+        {isBuyer && ['livree', 'terminee'].includes(order.status) && !reviewed && (
+          <div className={card}>
+            <h3 className="text-sm font-semibold text-foreground">Ton avis</h3>
+            <div className="flex gap-2">
+              {[1, 2, 3, 4, 5].map(n => (
+                <button key={n} onClick={() => setRating(n)} aria-label={`${n} étoiles`}>
+                  <Star className={cn('w-7 h-7', n <= rating ? 'text-amber-400 fill-amber-400' : 'text-muted')} />
+                </button>
+              ))}
+            </div>
+            <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Commentaire"
+              className="w-full p-3 rounded-xl bg-background border border-border/20 text-sm text-foreground" />
+            <button disabled={busy} onClick={sendReview} className={primary}>Publier l'avis</button>
           </div>
         )}
 
-        {order.status === 'livree' && (
-          <button
-            onClick={() => setShowReviewModal(true)}
-            className="w-full py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm"
-          >
-            ⭐ Laisser un avis
-          </button>
+        {form && (
+          <div className={card}>
+            <p className="text-sm font-semibold text-foreground">{formTexts[form].title}</p>
+            <textarea value={text} onChange={e => setText(e.target.value)} maxLength={500}
+              className="w-full min-h-[80px] p-3 rounded-xl bg-background border border-border/20 text-sm text-foreground" />
+            <button disabled={busy} onClick={submitForm} className={primary}>{formTexts[form].button}</button>
+            <button onClick={() => { setForm(null); setText(''); }} className="w-full text-xs text-muted-foreground">Fermer</button>
+          </div>
         )}
       </div>
-
-      {/* Confirm received modal */}
-      {showConfirmModal && (
-        <>
-          <div className="fixed inset-0 z-50 bg-black/60" onClick={() => setShowConfirmModal(false)} />
-          <div className="fixed inset-x-4 top-1/2 -translate-y-1/2 z-50 bg-[#1A1A2E] rounded-2xl p-6 space-y-4">
-            <h3 className="text-lg font-bold text-foreground text-center">Confirmer la réception</h3>
-            <p className="text-sm text-muted-foreground text-center">
-              Confirmez-vous avoir reçu votre commande en bon état ?
-            </p>
-            <div className="flex gap-3">
-              <button onClick={() => setShowConfirmModal(false)} className="flex-1 py-3 rounded-xl bg-muted text-foreground font-semibold text-sm">
-                Annuler
-              </button>
-              <button onClick={handleConfirmReceived} className="flex-1 py-3 rounded-xl bg-emerald-500 text-white font-semibold text-sm">
-                Oui, confirmer
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Dispute modal */}
-      {showDisputeModal && (
-        <>
-          <div className="fixed inset-0 z-50 bg-black/60" onClick={() => setShowDisputeModal(false)} />
-          <div className="fixed inset-x-4 top-1/2 -translate-y-1/2 z-50 bg-[#1A1A2E] rounded-2xl p-6 space-y-4 max-h-[80vh] overflow-y-auto">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-[#EF4444]" />
-              <h3 className="text-lg font-bold text-foreground">Ouvrir un litige</h3>
-            </div>
-            <div className="space-y-2">
-              {['Colis non reçu', 'Produit endommagé', 'Produit différent', 'Autre'].map(r => (
-                <button
-                  key={r}
-                  onClick={() => setDisputeReason(r)}
-                  className={cn(
-                    'w-full p-3 rounded-xl border text-left text-sm transition-all',
-                    disputeReason === r ? 'border-[#EF4444] bg-[#EF4444]/5 text-foreground' : 'border-border/20 text-muted-foreground'
-                  )}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-            <textarea
-              placeholder="Décrivez le problème..."
-              value={disputeDesc}
-              onChange={e => setDisputeDesc(e.target.value)}
-              className="w-full p-3 rounded-xl bg-[#0A0A0F] border border-border/20 text-foreground placeholder:text-muted-foreground text-sm min-h-[80px] resize-none"
-            />
-            <button
-              onClick={handleDispute}
-              className="w-full py-3 rounded-xl bg-[#EF4444] text-white font-semibold text-sm"
-            >
-              Ouvrir un litige
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* Review modal */}
-      {showReviewModal && (
-        <>
-          <div className="fixed inset-0 z-50 bg-black/60" onClick={() => setShowReviewModal(false)} />
-          <div className="fixed inset-x-4 top-1/2 -translate-y-1/2 z-50 bg-[#1A1A2E] rounded-2xl p-6 space-y-4">
-            <h3 className="text-lg font-bold text-foreground text-center">Comment s'est passée votre commande ?</h3>
-            <div className="flex gap-3 p-3 rounded-xl bg-[#0A0A0F]">
-              <img loading="lazy" src={order.productImage} alt="" className="w-12 h-12 rounded-lg object-cover" />
-              <div>
-                <p className="text-sm font-semibold text-foreground">{order.productName}</p>
-                <p className="text-xs text-muted-foreground">{order.sellerName}</p>
-              </div>
-            </div>
-            <div className="flex justify-center gap-2">
-              {[1, 2, 3, 4, 5].map(s => (
-                <button key={s} onClick={() => setRating(s)}>
-                  <Star className={cn('w-8 h-8 transition-all', s <= rating ? 'text-[#F59E0B] fill-[#F59E0B]' : 'text-muted')} />
-                </button>
-              ))}
-            </div>
-            <textarea
-              placeholder="Partagez votre expérience..."
-              value={reviewComment}
-              onChange={e => setReviewComment(e.target.value)}
-              className="w-full p-3 rounded-xl bg-[#0A0A0F] border border-border/20 text-foreground placeholder:text-muted-foreground text-sm min-h-[80px] resize-none"
-            />
-            <button onClick={handleReview} className="w-full py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm">
-              Publier l'avis
-            </button>
-          </div>
-        </>
-      )}
     </div>
   );
 };
