@@ -34,17 +34,13 @@ export const ProductCard = ({ product, onView }: ProductCardProps) => {
       <div className="p-3">
         <h3 className="text-sm font-semibold text-foreground line-clamp-1">{product.name}</h3>
         <div className="flex items-center gap-1.5 mt-1">
-          <img
-            src={product.sellerAvatar}
-            alt={product.sellerName}
-            className="w-4 h-4 rounded-full object-cover"
-          />
+          {product.sellerAvatar && <img src={product.sellerAvatar} alt="" className="w-4 h-4 rounded-full object-cover" />}
           <span className="text-xs text-muted-foreground truncate">{product.sellerName}</span>
         </div>
         <div className="flex items-center justify-between mt-2">
           <div className="flex items-center gap-1">
-            <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-            <span className="text-xs text-muted-foreground">{product.rating}</span>
+            {product.rating > 0 && <><Star className="w-3 h-3 text-amber-400 fill-amber-400" />
+            <span className="text-xs text-muted-foreground">{product.rating}</span></>}
           </div>
           <span className="text-xs text-muted-foreground">{formatNumber(product.sales)} vendus</span>
         </div>
