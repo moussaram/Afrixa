@@ -159,6 +159,12 @@ const OrderDetail = () => {
           ))}
         </div>
 
+        {order.status === 'expediee' && order.auto_confirm_date && (
+          <p className="text-xs text-amber-400">
+            {isBuyer ? 'Sans réponse de ta part, la réception sera confirmée' : 'Confirmation automatique'} le {new Date(order.auto_confirm_date).toLocaleString('fr-FR')}.
+          </p>
+        )}
+
         {order.refund_status && (
           <p className="text-xs text-amber-400">
             {order.refund_status === 'rembourse' ? 'Acheteur remboursé.' : "Remboursement de l'acheteur en attente."}

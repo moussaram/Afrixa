@@ -162,3 +162,21 @@ select cron.schedule('moderate-videos', '* * * * *', $$
   );
 $$);
 ```
+
+## Confirmation automatique et paiement du vendeur
+
+5 jours après l'expédition, sans confirmation ni litige, la commande est confirmée automatiquement et le vendeur est payé. L'acheteur reçoit un rappel la veille.
+
+1. Secrets Edge Functions : `ESCROW_CRON_SECRET` (chaîne aléatoire) et `FEDAPAY_PAYOUTS_ENABLED=true` (virements activés sur le compte FedaPay).
+2. Appliquer les migrations et déployer `release-escrow`.
+3. Planifier l'appel chaque heure (`pg_cron` et `pg_net`) :
+
+```sql
+select cron.schedule('release-escrow', '7 * * * *', $$
+  select net.http_post(
+    url := 'https://<project-ref>.supabase.co/functions/v1/release-escrow',
+    headers := '{"x-afrixa-cron-secret": "<ESCROW_CRON_SECRET>"}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+$$);
+```

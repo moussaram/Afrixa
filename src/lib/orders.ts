@@ -22,6 +22,7 @@ export interface Order {
   cancel_reason: string | null;
   refund_status: 'a_rembourser' | 'rembourse' | null;
   escrow_released: boolean;
+  auto_confirm_date: string | null;
   created_at: string;
 }
 
