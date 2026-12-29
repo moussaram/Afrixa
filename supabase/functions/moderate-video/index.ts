@@ -2,6 +2,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { cloudflareStreamRequest, videoUidPattern } from '../_shared/cloudflare.ts';
 import { googleAccessToken } from '../_shared/google.ts';
+import { moderateSound } from '../_shared/moderateSound.ts';
 import { decide, PROMPT, RESPONSE_SCHEMA } from '../_shared/videoPolicy.ts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -22,6 +23,20 @@ Deno.serve(async (req) => {
   if (!supabaseUrl || !serviceRole || !accountJson || !bucket) return json({ error: 'moderation_unavailable' }, 503);
 
   const admin = createClient(supabaseUrl, serviceRole, { auth: { persistSession: false, autoRefreshToken: false } });
+  // Un son en attente par appel, en plus de la video.
+  const { data: sounds, error: soundError } = await admin.rpc('claim_sound_for_moderation');
+  if (soundError) console.error('Unable to claim a sound', soundError);
+  if (sounds?.[0]) {
+    try {
+      const account = JSON.parse(accountJson) as Record<string, string>;
+      await moderateSound(admin, sounds[0], {
+        supabaseUrl, projectId: account.project_id, token: await googleAccessToken(account), model,
+      });
+    } catch (error) {
+      console.error('Sound moderation unavailable', String(error));
+    }
+  }
+
   const { data: claimed, error: claimError } = await admin.rpc('claim_video_for_moderation');
   if (claimError) return json({ error: 'claim_failed' }, 500);
   const video = claimed?.[0];
