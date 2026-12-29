@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
       ? 'error'
       : result.readyToStream === true ? 'ready' : 'processing';
     const duration = Number(result.duration);
-    if (state === 'ready' && (!Number.isFinite(duration) || duration < 15 || duration > 600)) {
+    if (state === 'ready' && (!Number.isFinite(duration) || duration < 14.5 || duration > 600)) {
       state = 'error';
     }
     const update: Record<string, unknown> = { cloudflare_status: state };

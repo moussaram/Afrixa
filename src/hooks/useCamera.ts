@@ -98,7 +98,7 @@ export const useCamera = (options: UseCameraOptions = {}) => {
     };
     
     mediaRecorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: 'video/webm' });
+      const blob = new Blob(chunksRef.current, { type: mediaRecorder.mimeType || 'video/webm' });
       setRecordedBlob(blob);
     };
     

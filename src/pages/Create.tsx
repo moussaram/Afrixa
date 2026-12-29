@@ -134,7 +134,7 @@ const Create = () => {
 
   const handleClose = () => {
     if (camera.isRecording || recordingTime > 0 || capturedPhoto) {
-      toast.info('Brouillon sauvegardé');
+      toast.info('Enregistrement abandonné');
     }
     navigate('/');
   };
