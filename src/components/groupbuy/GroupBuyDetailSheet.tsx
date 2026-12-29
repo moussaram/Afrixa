@@ -1,9 +1,7 @@
-import { useState } from 'react';
 import { X, Users, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCountdown } from '@/hooks/useCountdown';
 import { GroupBuy } from '@/data/mockGroupBuy';
-import { AfrixaPaySheet } from '@/components/payment/AfrixaPaySheet';
 
 interface GroupBuyDetailSheetProps {
   groupBuy: GroupBuy;
@@ -11,29 +9,10 @@ interface GroupBuyDetailSheetProps {
 }
 
 export const GroupBuyDetailSheet = ({ groupBuy, onClose }: GroupBuyDetailSheetProps) => {
-  const [showPayment, setShowPayment] = useState(false);
   const { hours, minutes, seconds } = useCountdown(groupBuy.endsAt);
 
   const currentPrice = getCurrentPrice(groupBuy);
   const progress = (groupBuy.currentMembers / groupBuy.maxMembers) * 100;
-
-  if (showPayment) {
-    return (
-      <AfrixaPaySheet
-        product={{
-          name: groupBuy.productName,
-          price: groupBuy.soloPrice,
-          currency: groupBuy.currency,
-          imageUrl: groupBuy.productImage,
-          sellerName: groupBuy.sellerName,
-          sellerVerified: groupBuy.sellerVerified,
-        }}
-        customPrice={currentPrice}
-        subtitle="Vous ne serez débité que si le groupe atteint le palier minimum avant la fin du délai"
-        onClose={onClose}
-      />
-    );
-  }
 
   return (
     <>
@@ -132,12 +111,13 @@ export const GroupBuyDetailSheet = ({ groupBuy, onClose }: GroupBuyDetailSheetPr
             </div>
           </div>
 
-          {/* Join button */}
+          {/* L'achat groupé n'a pas encore de paiement réel : aucune confirmation simulée. */}
           <button
-            onClick={() => setShowPayment(true)}
-            className="w-full py-3.5 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm"
+            type="button"
+            disabled
+            className="w-full py-3.5 rounded-xl bg-muted text-muted-foreground font-semibold text-sm cursor-not-allowed"
           >
-            Rejoindre pour {currentPrice.toLocaleString()} {groupBuy.currency}
+            Paiement de l'achat groupé bientôt disponible
           </button>
         </div>
       </div>
