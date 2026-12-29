@@ -136,7 +136,7 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
       } catch (statusError) {
         console.error('Unable to check video status', statusError);
       }
-      toast.success('Vidéo envoyée. Elle sera visible après validation par la modération.');
+      toast.success('Vidéo envoyée. Elle sera en ligne après son analyse automatique.');
       navigate('/');
     } catch (error) {
       console.error('Video publication failed', error);
@@ -497,7 +497,7 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
 
           <div className="px-4 pb-6 space-y-3">
             <Button onClick={handlePost} disabled={isPosting || mediaType !== 'video'} className="w-full" variant="gradient" size="lg">
-              {mediaType === 'video' ? '🚀 Envoyer pour validation' : 'Publication de photos bientôt disponible'}
+              {mediaType === 'video' ? '🚀 Publier' : 'Publication de photos bientôt disponible'}
             </Button>
           </div>
         </div>

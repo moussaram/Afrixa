@@ -13,6 +13,7 @@ type PendingVideo = {
   hls_url: string;
   thumbnail_url: string | null;
   cloudflare_status: string;
+  moderation_reason: string | null;
 };
 
 const Preview = ({ src, poster }: { src: string; poster: string | null }) => {
@@ -86,6 +87,7 @@ export const VideoReviewQueue = () => {
           <p className="text-sm font-bold">{video.title}</p>
           <p className="text-xs text-muted-foreground">@{video.username ?? 'inconnu'}</p>
           {video.description && <p className="mt-1 text-xs">{video.description}</p>}
+          {video.moderation_reason && <p className="mt-1 text-xs font-semibold text-amber-500">{video.moderation_reason}</p>}
           {video.cloudflare_status === 'ready'
             ? <Preview src={video.hls_url} poster={video.thumbnail_url} />
             : <p className="mt-2 text-xs text-muted-foreground">Traitement en cours.</p>}

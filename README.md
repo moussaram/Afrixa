@@ -143,3 +143,22 @@ npm run cf:deploy
 - Les clés secrètes ne sont jamais exposées dans le client.
 - Les tables Supabase utilisent RLS.
 - L'interface reste en français et les prix locaux sont affichés en FCFA.
+
+## Modération automatique des vidéos (Gemini sur Google Cloud)
+
+La fonction `moderate-video` analyse chaque vidéo (images, son, titre, description) avant publication : acceptée, refusée, ou envoyée à un modérateur en cas de doute (`/moderation`). En cas d'erreur, rien n'est publié.
+
+1. Google Cloud : activer la facturation, l'API Vertex AI et Cloud Storage ; créer un bucket **privé** (avec une règle de suppression après 1 jour) et un compte de service ayant les rôles « Vertex AI User » et « Storage Object Admin » sur ce bucket.
+2. Secrets Edge Functions : `GOOGLE_SERVICE_ACCOUNT_JSON`, `MODERATION_GCS_BUCKET`, `MODERATION_CRON_SECRET` (chaîne aléatoire), et en option `GEMINI_MODEL` (défaut `gemini-3.8-flash`).
+3. Appliquer les migrations puis déployer `moderate-video`.
+4. Planifier l'appel chaque minute (SQL Editor, après activation de `pg_cron` et `pg_net`) :
+
+```sql
+select cron.schedule('moderate-videos', '* * * * *', $$
+  select net.http_post(
+    url := 'https://<project-ref>.supabase.co/functions/v1/moderate-video',
+    headers := '{"x-afrixa-cron-secret": "<MODERATION_CRON_SECRET>"}'::jsonb,
+    timeout_milliseconds := 150000
+  );
+$$);
+```
