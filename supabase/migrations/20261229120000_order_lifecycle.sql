@@ -420,3 +420,20 @@ REVOKE ALL ON FUNCTION public.list_orders_to_arbitrate() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.resolve_dispute(uuid, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mark_order_refunded(uuid, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.list_orders_to_arbitrate() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.list_disputes(p_order_ids uuid[])
+RETURNS SETOF public.disputes
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT coalesce(public.is_moderator(), false) THEN
+    RAISE EXCEPTION 'Acces reserve aux moderateurs';
+  END IF;
+  RETURN QUERY SELECT * FROM public.disputes WHERE order_id = ANY (p_order_ids) ORDER BY created_at;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.list_disputes(uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_disputes(uuid[]) TO authenticated;

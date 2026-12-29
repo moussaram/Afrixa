@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/useAuth';
 import { VideoReviewQueue } from '@/components/moderation/VideoReviewQueue';
+import { OrderArbitration } from '@/components/moderation/OrderArbitration';
 
 type Report = {
   id: string;
@@ -136,6 +137,7 @@ const ModerationPage = () => {
       </div>
 
       {allowed && <VideoReviewQueue />}
+      {allowed && <OrderArbitration />}
 
       <h2 className="mt-6 text-lg font-bold">Signalements</h2>
 
