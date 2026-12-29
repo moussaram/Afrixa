@@ -856,7 +856,31 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      public_profiles: {
+        Row: {
+          id: string
+          user_id: string
+          username: string | null
+          prenom: string | null
+          deuxieme_prenom: string | null
+          nom: string | null
+          avatar_url: string | null
+          bio: string | null
+          nationalite: string | null
+          nationalite_flag: string | null
+          profession: string | null
+          is_private: boolean
+          who_can_comment: string
+          who_can_message: string
+          allow_duet: boolean
+          allow_stitch: boolean
+          is_premium: boolean
+          followers_count: number
+          following_count: number
+          created_at: string
+        }
+        Relationships: []
+      }
     }
     Functions: {
       [_ in never]: never

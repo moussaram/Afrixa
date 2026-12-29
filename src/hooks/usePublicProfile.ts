@@ -17,7 +17,6 @@ export interface PublicProfile {
   nationalite_flag: string | null;
   profession: string | null;
   is_private: boolean | null;
-  is_vendor: boolean | null;
 }
 
 export const usePublicProfile = (userId?: string) => {
@@ -36,9 +35,9 @@ export const usePublicProfile = (userId?: string) => {
     }
     setLoading(true);
     const { data, error: profileError } = await client
-      .from('profiles')
+      .from('public_profiles')
       .select(
-        'user_id,username,prenom,deuxieme_prenom,nom,avatar_url,bio,nationalite,nationalite_flag,profession,is_private,is_vendor',
+        'user_id,username,prenom,deuxieme_prenom,nom,avatar_url,bio,nationalite,nationalite_flag,profession,is_private',
       )
       .eq('user_id', userId)
       .maybeSingle();
