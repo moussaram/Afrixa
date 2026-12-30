@@ -1,214 +1,64 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { User } from '@/types';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { toast } from '@/hooks/use-toast';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { supabase } from '@/integrations/supabase/client';
+import { cn } from '@/lib/utils';
 
 interface ReportUserDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  user: User;
-  onBlock?: () => void;
+  name: string;
+  conversationId: string;
+  onBlock: () => void;
 }
 
-const reportReasons = [
-  { id: 'spam', label: 'Spam' },
-  { id: 'harassment', label: 'Harcèlement' },
-  { id: 'inappropriate', label: 'Contenu inapproprié' },
-  { id: 'hate', label: 'Discours haineux' },
-  { id: 'impersonation', label: "Usurpation d'identité" },
-  { id: 'scam', label: 'Arnaque/Fraude' },
-  { id: 'violence', label: 'Violence' },
-  { id: 'other', label: 'Autre' },
-];
+const reasons = ['Harcèlement', 'Spam', 'Arnaque ou fraude', 'Contenu inapproprié', 'Discours haineux', 'Violence', 'Usurpation d’identité', 'Autre'];
 
-export const ReportUserDialog = ({
-  open,
-  onOpenChange,
-  user,
-  onBlock,
-}: ReportUserDialogProps) => {
-  const [selectedReason, setSelectedReason] = useState<string>('');
+export const ReportUserDialog = ({ open, onOpenChange, name, conversationId, onBlock }: ReportUserDialogProps) => {
+  const [reason, setReason] = useState('');
   const [details, setDetails] = useState('');
-  const [blockUser, setBlockUser] = useState(true);
-  const [deleteConversation, setDeleteConversation] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [block, setBlock] = useState(true);
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = async () => {
-    if (!selectedReason) return;
-
-    setIsSubmitting(true);
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    
-    if (blockUser && onBlock) {
-      onBlock();
-    }
-
-    setIsSubmitting(false);
-    setIsSubmitted(true);
-
-    // Reset after showing success
-    setTimeout(() => {
-      toast({
-        title: 'Signalement envoyé',
-        description: 'Merci pour votre signalement. Notre équipe va examiner ce compte.',
-      });
-      onOpenChange(false);
-      // Reset state
-      setSelectedReason('');
-      setDetails('');
-      setBlockUser(true);
-      setDeleteConversation(true);
-      setIsSubmitted(false);
-    }, 1500);
+  const submit = async () => {
+    setBusy(true);
+    const { error } = await (supabase as any).rpc('report_conversation', {
+      p_conversation: conversationId, p_reason: reason, p_description: details || null,
+    });
+    setBusy(false);
+    if (error) { toast.error(error.message); return; }
+    toast.success('Signalement envoyé à la modération');
+    if (block) onBlock();
+    setReason('');
+    setDetails('');
+    onOpenChange(false);
   };
-
-  const handleClose = (value: boolean) => {
-    if (!isSubmitting) {
-      onOpenChange(value);
-      if (!value) {
-        setSelectedReason('');
-        setDetails('');
-        setBlockUser(true);
-        setDeleteConversation(true);
-        setIsSubmitted(false);
-      }
-    }
-  };
-
-  if (isSubmitted) {
-    return (
-      <Dialog open={open} onOpenChange={handleClose}>
-        <DialogContent className="max-w-sm">
-          <div className="flex flex-col items-center justify-center py-8">
-            <div className="w-16 h-16 rounded-full bg-green-500/20 flex items-center justify-center mb-4">
-              <CheckCircle2 className="w-8 h-8 text-green-500" />
-            </div>
-            <h3 className="text-lg font-semibold text-foreground mb-2">
-              Merci pour votre signalement
-            </h3>
-            <p className="text-sm text-muted-foreground text-center">
-              Notre équipe va examiner ce compte dans les 24 à 48 heures.
-            </p>
-          </div>
-        </DialogContent>
-      </Dialog>
-    );
-  }
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-full bg-destructive/20 flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-destructive" />
-            </div>
-            <div>
-              <DialogTitle>Signaler @{user.username}</DialogTitle>
-              <DialogDescription className="text-xs">
-                Aidez-nous à comprendre le problème
-              </DialogDescription>
-            </div>
-          </div>
+          <DialogTitle>Signaler la conversation</DialogTitle>
+          <DialogDescription>Les 50 derniers messages seront transmis à la modération.</DialogDescription>
         </DialogHeader>
-
-        <div className="space-y-4 py-2">
-          {/* Reason selection */}
-          <div className="space-y-2">
-            <Label className="text-sm font-medium">Pourquoi signalez-vous ce compte ?</Label>
-            <RadioGroup value={selectedReason} onValueChange={setSelectedReason}>
-              <div className="grid grid-cols-1 gap-2">
-                {reportReasons.map((reason) => (
-                  <div
-                    key={reason.id}
-                    className="flex items-center space-x-3 rounded-lg border border-border p-3 hover:bg-muted/50 transition-colors cursor-pointer"
-                    onClick={() => setSelectedReason(reason.id)}
-                  >
-                    <RadioGroupItem value={reason.id} id={reason.id} />
-                    <Label htmlFor={reason.id} className="cursor-pointer flex-1 text-sm">
-                      {reason.label}
-                    </Label>
-                  </div>
-                ))}
-              </div>
-            </RadioGroup>
-          </div>
-
-          {/* Additional details */}
-          <div className="space-y-2">
-            <Label htmlFor="details" className="text-sm font-medium">
-              Détails supplémentaires (optionnel)
-            </Label>
-            <Textarea
-              id="details"
-              placeholder="Décrivez le problème en détail..."
-              value={details}
-              onChange={(e) => setDetails(e.target.value)}
-              className="resize-none h-20"
-              maxLength={500}
-            />
-            <p className="text-xs text-muted-foreground text-right">
-              {details.length}/500
-            </p>
-          </div>
-
-          {/* Additional options */}
-          <div className="space-y-3 pt-2 border-t border-border">
-            <div className="flex items-center space-x-3">
-              <Checkbox
-                id="block"
-                checked={blockUser}
-                onCheckedChange={(checked) => setBlockUser(checked as boolean)}
-              />
-              <Label htmlFor="block" className="text-sm cursor-pointer">
-                Bloquer @{user.username}
-              </Label>
-            </div>
-            <div className="flex items-center space-x-3">
-              <Checkbox
-                id="delete"
-                checked={deleteConversation}
-                onCheckedChange={(checked) => setDeleteConversation(checked as boolean)}
-              />
-              <Label htmlFor="delete" className="text-sm cursor-pointer">
-                Supprimer la conversation
-              </Label>
-            </div>
-          </div>
+        <div className="flex flex-wrap gap-2">
+          {reasons.map(item => (
+            <button key={item} onClick={() => setReason(item)}
+              className={cn('px-3 py-2 rounded-full text-sm', reason === item ? 'gradient-primary text-primary-foreground' : 'bg-muted')}>
+              {item}
+            </button>
+          ))}
         </div>
-
-        <DialogFooter className="flex-row gap-2 sm:flex-row">
-          <Button
-            variant="outline"
-            onClick={() => handleClose(false)}
-            disabled={isSubmitting}
-            className="flex-1"
-          >
-            Annuler
-          </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={!selectedReason || isSubmitting}
-            className="flex-1 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            {isSubmitting ? 'Envoi...' : 'Envoyer'}
-          </Button>
-        </DialogFooter>
+        <Textarea value={details} onChange={e => setDetails(e.target.value)} maxLength={500} placeholder="Détails (facultatif)" />
+        <label className="flex gap-2 text-sm">
+          <input type="checkbox" checked={block} onChange={e => setBlock(e.target.checked)} /> Bloquer aussi @{name}
+        </label>
+        <Button disabled={!reason || busy} onClick={submit} className="bg-destructive text-destructive-foreground">
+          {busy ? 'Envoi…' : 'Signaler'}
+        </Button>
       </DialogContent>
     </Dialog>
   );
