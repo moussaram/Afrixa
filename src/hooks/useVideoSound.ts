@@ -31,10 +31,11 @@ export const useVideoSound = (videoId: string, videoRef: RefObject<HTMLVideoElem
 
     // Son retire pour une question de droits : la video reste muette.
     if (sound.blocked) {
-      const silence = () => { video.volume = 0; };
+      // muted plutot que volume : iOS ignore video.volume.
+      const silence = () => { if (!video.muted) video.muted = true; };
       silence();
       video.addEventListener('volumechange', silence);
-      return () => { video.removeEventListener('volumechange', silence); video.volume = 1; };
+      return () => video.removeEventListener('volumechange', silence);
     }
     if (sound.is_original || !sound.audio_url) return;
 

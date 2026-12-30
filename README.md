@@ -180,3 +180,11 @@ select cron.schedule('release-escrow', '7 * * * *', $$
   );
 $$);
 ```
+
+## Sons
+
+- Base et bucket : migration `20261229140000_sounds.sql` (bucket public `sounds`, 10 Mo, fichiers audio).
+- Analyse automatique des sons envoyés : redéployer la fonction `moderate-video` (un son traité à chaque passage du cron).
+- Un son envoyé n'est visible qu'après approbation. Les sons signalés ou douteux apparaissent dans la page de modération.
+- Toute vidéo publique approuvée sans son reçoit un « Son original » réutilisable si son auteur l'autorise.
+- Limites : l'analyse automatique n'est pas une reconnaissance d'empreinte musicale ; le son choisi est joué avec la vidéo par le lecteur, il n'est pas mixé dans le fichier.
