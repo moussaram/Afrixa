@@ -25,7 +25,7 @@ interface ActorProfile {
   avatar_url: string | null;
 }
 
-const NOTIFICATION_TYPES = new Set<AppNotification['type']>(['like', 'comment', 'reply', 'follow', 'mention', 'system']);
+const NOTIFICATION_TYPES = new Set<AppNotification['type']>(['like', 'comment', 'reply', 'follow', 'mention', 'message', 'call', 'system']);
 
 const normalizeType = (type: string): AppNotification['type'] =>
   NOTIFICATION_TYPES.has(type as AppNotification['type'])
@@ -49,6 +49,8 @@ const dbToApp = (notification: DbNotification, actors: Map<string, ActorProfile>
       isFollowing: false,
     },
     message: notification.message,
+    link: (notification.type === 'message' || notification.type === 'call') && notification.reference_id
+      ? `/chat/${notification.reference_id}` : undefined,
     createdAt: notification.created_at,
     isRead: notification.is_read,
   };

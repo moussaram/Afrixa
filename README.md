@@ -188,3 +188,11 @@ $$);
 - Un son envoyé n'est visible qu'après approbation. Les sons signalés ou douteux apparaissent dans la page de modération.
 - Toute vidéo publique approuvée sans son reçoit un « Son original » réutilisable si son auteur l'autorise.
 - Limites : l'analyse automatique n'est pas une reconnaissance d'empreinte musicale ; le son choisi est joué avec la vidéo par le lecteur, il n'est pas mixé dans le fichier.
+
+## Messagerie et appels
+
+- Migration `20261230100000_messaging.sql` : statuts envoyé/reçu/lu, suppression, blocage, signalement, appels, bucket privé `chat-media` (25 Mo).
+- Redéployer les fonctions `get-agora-token` (appels, secrets `AGORA_APP_ID` et `AGORA_APP_CERTIFICATE`) et `send-push-notification`.
+- Notifications push : webhook de base de données sur les insertions de `notifications` vers `send-push-notification`, secret `FCM_WEBHOOK_SECRET`.
+- Un appel ne sonne en direct que si l'application est ouverte ; sinon la personne reçoit une notification.
+- Les fichiers de discussion ne passent pas par la modération automatique.

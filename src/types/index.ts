@@ -45,7 +45,8 @@ export interface Comment {
 
 export interface Notification {
   id: string;
-  type: 'like' | 'comment' | 'reply' | 'follow' | 'mention' | 'system';
+  type: 'like' | 'comment' | 'reply' | 'follow' | 'mention' | 'message' | 'call' | 'system';
+  link?: string;
   user: User;
   video?: Video;
   message: string;

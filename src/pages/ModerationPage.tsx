@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/useAuth';
 import { VideoReviewQueue } from '@/components/moderation/VideoReviewQueue';
 import { OrderArbitration } from '@/components/moderation/OrderArbitration';
 import { SoundReview } from '@/components/moderation/SoundReview';
+import { ReportEvidence } from '@/components/moderation/ReportEvidence';
 
 type Report = {
   id: string;
@@ -196,6 +197,9 @@ const ModerationPage = () => {
             </div>
 
             <p className="mt-2 text-sm">{report.reason}</p>
+            {report.content_type === 'conversation' && (
+              <ReportEvidence reportId={report.id} targetId={report.target_user_id} />
+            )}
             {report.description && (
               <p className="text-xs text-muted-foreground">{report.description}</p>
             )}
