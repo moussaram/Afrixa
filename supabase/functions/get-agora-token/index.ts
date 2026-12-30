@@ -31,6 +31,25 @@ Deno.serve(async (req) => {
 
   try {
     const body = await req.json();
+    const uidDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(user.id));
+    const uid = new DataView(uidDigest).getUint32(0, false) || 1;
+    const expiresIn = 3600;
+
+    // Appel prive : RLS ne montre l'appel qu'aux deux participants.
+    if (body?.callId !== undefined) {
+      if (typeof body.callId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.callId)) {
+        return json({ error: 'invalid_call' }, 400);
+      }
+      const { data: call, error: callError } = await userClient.from('calls')
+        .select('channel, status, caller_id').eq('id', body.callId).maybeSingle();
+      if (callError) throw callError;
+      const allowed = call && (call.status === 'accepted' || (call.status === 'ringing' && call.caller_id === user.id));
+      if (!allowed) return json({ error: 'call_not_active' }, 404);
+      const callToken = RtcTokenBuilder.buildTokenWithUidAndPrivilege(
+        appId, appCertificate, call.channel, uid, expiresIn, expiresIn, expiresIn, expiresIn, 0,
+      );
+      return json({ appId, channel: call.channel, token: callToken, uid, expiresIn });
+    }
     if (typeof body?.sessionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.sessionId)) {
       return json({ error: 'invalid_session' }, 400);
     }
@@ -64,9 +83,6 @@ Deno.serve(async (req) => {
       if (!follow) return json({ error: 'live_followers_only' }, 403);
     }
 
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(user.id));
-    const uid = new DataView(digest).getUint32(0, false) || 1;
-    const expiresIn = 3600;
     const publisher = role === 'publisher';
     const token = RtcTokenBuilder.buildTokenWithUidAndPrivilege(
       appId,
