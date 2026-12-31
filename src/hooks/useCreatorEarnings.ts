@@ -6,21 +6,16 @@ import { useAuth } from '@/contexts/useAuth';
 const client = supabase as any;
 
 export type CreatorWalletData = {
-  balance: number;
+  available: number;
   pending: number;
   total_earned: number;
-  withdrawal_operator?: string | null;
-  withdrawal_phone?: string | null;
-};
-
-export type CreatorWithdrawal = {
-  id: string;
-  amount: number;
-  operator: string | null;
-  phone_masked: string;
-  status: string;
-  payout_reference: string | null;
-  created_at: string;
+  views: number;
+  gifts: number;
+  tips: number;
+  coins: number;
+  earnings: { id: string; type: string; amount: number; status: string; created_at: string }[];
+  withdrawals: { id: string; amount: number; operator: string | null; phone: string; status: string; created_at: string; paid_at: string | null }[];
+  purchases: { id: string; coins_amount: number; fcfa_paid: number; status: string; created_at: string }[];
 };
 
 export type MonetizationSettings = {
@@ -60,8 +55,6 @@ const readFunctionError = async (error: unknown): Promise<string> => {
 export const useCreatorEarnings = () => {
   const { user } = useAuth();
   const [wallet, setWallet] = useState<CreatorWalletData | null>(null);
-  const [earnings, setEarnings] = useState<any[]>([]);
-  const [withdrawals, setWithdrawals] = useState<CreatorWithdrawal[]>([]);
   const [settings, setSettings] = useState<MonetizationSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,23 +64,17 @@ export const useCreatorEarnings = () => {
     try {
       setLoading(true);
       setError(null);
-      const [walletResult, earningsResult, withdrawalsResult, settingsResult] = await Promise.all([
-        client.from('creator_wallet').select('*').eq('user_id', user.id).maybeSingle(),
-        client.from('creator_earnings').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(50),
-        client.rpc('get_my_withdrawals', { p_limit: 20 }),
+      const [walletResult, settingsResult] = await Promise.all([
+        client.rpc('get_creator_wallet'),
         client.rpc('get_monetization_settings'),
       ]);
       if (walletResult.error) throw walletResult.error;
-      if (earningsResult.error) throw earningsResult.error;
-      if (withdrawalsResult.error) throw withdrawalsResult.error;
       if (settingsResult.error) throw settingsResult.error;
-      setWallet(walletResult.data || { balance: 0, pending: 0, total_earned: 0 });
-      setEarnings(earningsResult.data || []);
-      setWithdrawals(withdrawalsResult.data || []);
+      setWallet(walletResult.data);
       setSettings((settingsResult.data || [])[0] ?? null);
     } catch (loadError) {
       console.error('Unable to load creator earnings', loadError);
-      setError(loadError instanceof Error ? loadError.message : 'Impossible de charger les revenus.');
+      setError('Impossible de charger le portefeuille.');
     } finally {
       setLoading(false);
     }
@@ -112,5 +99,5 @@ export const useCreatorEarnings = () => {
     return data as { success: boolean; pending: boolean; status: string; amount: number; message?: string };
   }, [load]);
 
-  return { wallet, earnings, withdrawals, settings, loading, error, retry: load, requestWithdrawal };
+  return { wallet, settings, loading, error, retry: load, requestWithdrawal };
 };

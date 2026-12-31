@@ -1,0 +1,16 @@
+export const payoutOperators = [
+  { id: 'mtn_open', name: 'MTN Bénin' },
+  { id: 'moov', name: 'Moov Bénin' },
+  { id: 'sbin', name: 'Celtis Bénin' },
+  { id: 'mtn_ci', name: 'MTN Côte d’Ivoire' },
+  { id: 'moov_ci', name: 'Moov Côte d’Ivoire' },
+  { id: 'wave_ci', name: 'Wave Côte d’Ivoire' },
+  { id: 'orange_ci', name: 'Orange Côte d’Ivoire' },
+  { id: 'moov_tg', name: 'Moov Togo' },
+  { id: 'togocel', name: 'Togocel' },
+  { id: 'orange-bf', name: 'Orange Burkina Faso' },
+  { id: 'moov_bf', name: 'Moov Burkina Faso' },
+  { id: 'mtn_open_gn', name: 'MTN Guinée' },
+  { id: 'wave_sn', name: 'Wave Sénégal' },
+  { id: 'orange_sn', name: 'Orange Sénégal' },
+];

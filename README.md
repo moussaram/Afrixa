@@ -196,3 +196,23 @@ $$);
 - Notifications push : webhook de base de données sur les insertions de `notifications` vers `send-push-notification`, secret `FCM_WEBHOOK_SECRET`.
 - Un appel ne sonne en direct que si l'application est ouverte ; sinon la personne reçoit une notification.
 - Les fichiers de discussion ne passent pas par la modération automatique.
+
+## Chaîne financière
+
+- Migration `20261231100000_finance_hardening.sql`, puis redéployer `fedapay-webhook` et `release-escrow`.
+- Le créateur reçoit 1 FCFA par coin (cadeaux et pourboires). La base refuse tout réglage qui reverserait plus de 80 % du prix du coin le moins cher.
+- Revenus des vues : calculés chaque semaine par la tâche planifiée `release-escrow` (une vue payée une seule fois, 5 vidéos par spectateur et par créateur, comptes créés avant la semaine), disponibles après 7 jours.
+- Retirable = minimum entre le portefeuille et le journal `financial_ledger`.
+- Un versement bloqué se relance depuis la page Modération, après vérification chez FedaPay.
+
+Contrôle des soldes gonflés avant mise en production (SQL, lignes à vérifier à la main) :
+
+```sql
+select w.user_id, w.balance, public.creator_withdrawable(w.user_id) as justifie
+from public.creator_wallet w where w.balance > public.creator_withdrawable(w.user_id);
+
+select e.user_id, sum(e.amount) as cadeaux_ancien_tarif
+from public.creator_earnings e
+where e.type in ('gift_received','tip_received') and e.created_at < '2026-12-31'
+group by e.user_id order by 2 desc;
+```

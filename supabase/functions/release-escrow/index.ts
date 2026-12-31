@@ -11,7 +11,10 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const runScheduled = async (admin: ReturnType<typeof createClient>) => {
   const { data: summary, error } = await admin.rpc('auto_confirm_orders');
   if (error) throw error;
-  if (Deno.env.get('FEDAPAY_PAYOUTS_ENABLED') !== 'true') return json({ summary, payouts: 'disabled' });
+  // Bonus de vues de la semaine passee (sans effet si deja calcule).
+  const { data: views, error: viewsError } = await admin.rpc('run_view_earnings');
+  if (viewsError) console.error('View earnings run failed', viewsError);
+  if (Deno.env.get('FEDAPAY_PAYOUTS_ENABLED') !== 'true') return json({ summary, views, payouts: 'disabled' });
   const { data: orders, error: claimError } = await admin.rpc('claim_orders_awaiting_payout', { p_limit: 10 });
   if (claimError) throw claimError;
   const results: unknown[] = [];
