@@ -1,113 +1,69 @@
 import { useState } from 'react';
-import { X, Plus, Trash2 } from 'lucide-react';
+import { X } from 'lucide-react';
+import { toast } from 'sonner';
+import { fcfa } from '@/lib/orders';
+import { createCampaign } from '@/lib/groupBuy';
 
-interface CreateGroupBuyFormProps {
+interface Props {
+  productId: string;
   productName: string;
   productPrice: number;
-  currency: string;
   onClose: () => void;
 }
 
-export const CreateGroupBuyForm = ({ productName, productPrice, currency, onClose }: CreateGroupBuyFormProps) => {
-  const [tiers, setTiers] = useState([{ people: '5', price: '' }, { people: '10', price: '' }]);
-  const [duration, setDuration] = useState('24');
+const input = 'w-full px-3 py-2.5 rounded-xl bg-card/30 border border-border/20 text-foreground text-sm';
 
-  const durations = [
-    { value: '12', label: '12h' },
-    { value: '24', label: '24h' },
-    { value: '48', label: '48h' },
-  ];
+export const CreateGroupBuyForm = ({ productId, productName, productPrice, onClose }: Props) => {
+  const [price, setPrice] = useState('');
+  const [min, setMin] = useState('5');
+  const [max, setMax] = useState('10');
+  const [hours, setHours] = useState('24');
+  const [busy, setBusy] = useState(false);
 
-  const addTier = () => setTiers([...tiers, { people: '', price: '' }]);
-  const removeTier = (i: number) => setTiers(tiers.filter((_, idx) => idx !== i));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await createCampaign(productId, Number(price), Number(min), Number(max), Number(hours));
+      toast.success('Campagne lancée');
+      onClose();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Création impossible');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="fixed inset-x-0 bottom-0 z-50 bg-[hsl(var(--background))] rounded-t-3xl border-t border-border/30 max-h-[85vh] overflow-y-auto">
-        <div className="w-12 h-1.5 bg-muted rounded-full mx-auto mt-3" />
-        <div className="flex items-center justify-between px-4 py-3">
-          <h3 className="font-bold text-foreground">🔥 Créer un Group Buy</h3>
-          <button onClick={onClose} className="p-1 rounded-full hover:bg-muted">
-            <X className="w-5 h-5 text-muted-foreground" />
-          </button>
+      <div className="fixed inset-0 z-50 bg-black/60" onClick={onClose} />
+      <div className="fixed inset-x-0 bottom-0 z-50 bg-background rounded-t-3xl max-h-[85vh] overflow-y-auto p-4 pb-8 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-foreground">Créer un achat groupé</h3>
+          <button onClick={onClose} aria-label="Fermer"><X className="w-5 h-5 text-muted-foreground" /></button>
         </div>
-
-        <div className="px-4 pb-8 space-y-4">
-          {/* Product info */}
-          <div className="p-3 rounded-xl bg-card/30 border border-border/20">
-            <p className="text-sm font-semibold text-foreground">{productName}</p>
-            <p className="text-xs text-muted-foreground">Prix solo : {productPrice.toLocaleString()} {currency}</p>
-          </div>
-
-          {/* Tiers */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-foreground">Paliers de réduction</h4>
-              <button onClick={addTier} className="p-1 rounded-lg bg-primary/10 hover:bg-primary/20">
-                <Plus className="w-4 h-4 text-primary" />
-              </button>
-            </div>
-            {tiers.map((tier, i) => (
-              <div key={i} className="flex gap-2 items-center">
-                <input
-                  type="number"
-                  placeholder="Personnes"
-                  value={tier.people}
-                  onChange={e => {
-                    const updated = [...tiers];
-                    updated[i].people = e.target.value;
-                    setTiers(updated);
-                  }}
-                  className="flex-1 px-3 py-2.5 rounded-xl bg-card/30 border border-border/20 text-foreground placeholder:text-muted-foreground text-sm"
-                />
-                <input
-                  type="number"
-                  placeholder={`Prix (${currency})`}
-                  value={tier.price}
-                  onChange={e => {
-                    const updated = [...tiers];
-                    updated[i].price = e.target.value;
-                    setTiers(updated);
-                  }}
-                  className="flex-1 px-3 py-2.5 rounded-xl bg-card/30 border border-border/20 text-foreground placeholder:text-muted-foreground text-sm"
-                />
-                {tiers.length > 1 && (
-                  <button onClick={() => removeTier(i)} className="p-2 rounded-lg bg-red-500/10 hover:bg-red-500/20">
-                    <Trash2 className="w-4 h-4 text-red-400" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {/* Duration */}
-          <div className="space-y-2">
-            <h4 className="text-sm font-semibold text-foreground">Durée du groupe</h4>
-            <div className="flex gap-2">
-              {durations.map(d => (
-                <button
-                  key={d.value}
-                  onClick={() => setDuration(d.value)}
-                  className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all ${
-                    duration === d.value
-                      ? 'gradient-primary text-primary-foreground'
-                      : 'bg-muted text-muted-foreground'
-                  }`}
-                >
-                  {d.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <button
-            onClick={() => { console.log('Group buy created', { tiers, duration }); onClose(); }}
-            className="w-full py-3.5 rounded-xl bg-red-500 text-white font-semibold text-sm hover:bg-red-600 transition-colors"
-          >
-            🔥 Lancer le Group Buy
-          </button>
+        <p className="text-sm text-foreground">{productName} · prix normal {fcfa(productPrice)}</p>
+        <label className="block text-xs text-muted-foreground">Prix de groupe (FCFA)
+          <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} className={input} />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs text-muted-foreground">Participants minimum
+            <input type="number" value={min} onChange={(e) => setMin(e.target.value)} className={input} />
+          </label>
+          <label className="text-xs text-muted-foreground">Participants maximum
+            <input type="number" value={max} onChange={(e) => setMax(e.target.value)} className={input} />
+          </label>
         </div>
+        <label className="block text-xs text-muted-foreground">Durée
+          <select value={hours} onChange={(e) => setHours(e.target.value)} className={input}>
+            <option value="12">12 heures</option>
+            <option value="24">24 heures</option>
+            <option value="48">48 heures</option>
+            <option value="168">7 jours</option>
+          </select>
+        </label>
+        <button onClick={() => void submit()} disabled={busy} className="w-full py-3 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm disabled:opacity-50">
+          Lancer la campagne
+        </button>
       </div>
     </>
   );

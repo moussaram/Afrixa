@@ -1,83 +1,46 @@
-import { useState } from 'react';
-import { mockGroupBuys } from '@/data/mockGroupBuy';
-import { GroupBuyCard } from './GroupBuyCard';
+import { useCallback, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
-
-const filters = [
-  { id: 'all', label: 'Tous' },
-  { id: 'Mode', label: '👗 Mode' },
-  { id: 'Électronique', label: '📱 Électronique' },
-  { id: 'Beauté', label: '💄 Beauté' },
-  { id: 'Maison', label: '🏠 Maison' },
-];
-
-const timeFilters = [
-  { id: 'all', label: 'Tous' },
-  { id: 'urgent', label: '🔴 Urgent (<6h)' },
-  { id: 'tonight', label: '🌙 Ce soir' },
-  { id: 'tomorrow', label: '☀️ Demain' },
-];
+import { listCampaigns, type Campaign } from '@/lib/groupBuy';
+import { useAuth } from '@/contexts/useAuth';
+import { GroupBuyCard } from './GroupBuyCard';
 
 export const GroupBuyList = () => {
-  const [activeCategory, setActiveCategory] = useState('all');
-  const [activeTime, setActiveTime] = useState('all');
+  const { user } = useAuth();
+  const [mine, setMine] = useState(false);
+  const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  let filtered = mockGroupBuys;
-  if (activeCategory !== 'all') {
-    filtered = filtered.filter(gb => gb.category === activeCategory);
-  }
-  if (activeTime === 'urgent') {
-    filtered = filtered.filter(gb => new Date(gb.endsAt).getTime() - Date.now() < 6 * 3600000);
-  } else if (activeTime === 'tonight') {
-    filtered = filtered.filter(gb => new Date(gb.endsAt).getTime() - Date.now() < 12 * 3600000);
-  } else if (activeTime === 'tomorrow') {
-    filtered = filtered.filter(gb => new Date(gb.endsAt).getTime() - Date.now() < 36 * 3600000);
-  }
+  const load = useCallback(async () => {
+    try {
+      setFailed(false);
+      setCampaigns(await listCampaigns(mine));
+    } catch {
+      setFailed(true);
+    }
+  }, [mine]);
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), 30000);
+    return () => clearInterval(timer);
+  }, [load]);
 
   return (
-    <div className="px-4 py-4 space-y-4">
-      {/* Category filters */}
-      <div className="flex gap-2 overflow-x-auto hide-scrollbar">
-        {filters.map(f => (
-          <button
-            key={f.id}
-            onClick={() => setActiveCategory(f.id)}
-            className={cn(
-              'px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all',
-              activeCategory === f.id ? 'gradient-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
-            )}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Time filters */}
-      <div className="flex gap-2 overflow-x-auto hide-scrollbar">
-        {timeFilters.map(f => (
-          <button
-            key={f.id}
-            onClick={() => setActiveTime(f.id)}
-            className={cn(
-              'px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all',
-              activeTime === f.id ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-muted text-muted-foreground'
-            )}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Grid */}
-      <div className="grid grid-cols-2 gap-3">
-        {filtered.map(gb => (
-          <GroupBuyCard key={gb.id} groupBuy={gb} />
-        ))}
-      </div>
-
-      {filtered.length === 0 && (
-        <p className="text-center text-sm text-muted-foreground py-10">Aucun Group Buy actif dans cette catégorie</p>
+    <div className="px-4 py-4 space-y-3">
+      {user && (
+        <div className="flex gap-2">
+          {[false, true].map((value) => (
+            <button key={String(value)} onClick={() => { setCampaigns(null); setMine(value); }}
+              className={cn('flex-1 py-2 rounded-xl text-sm font-semibold', mine === value ? 'gradient-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+              {value ? 'Mes campagnes' : 'En cours'}
+            </button>
+          ))}
+        </div>
       )}
+      {failed && <button onClick={() => void load()} className="w-full text-sm text-destructive">Erreur de chargement. Réessayer</button>}
+      {!campaigns && !failed && <p className="text-center text-sm text-muted-foreground py-8">Chargement…</p>}
+      {campaigns?.length === 0 && <p className="text-center text-sm text-muted-foreground py-8">Aucune campagne pour le moment</p>}
+      {campaigns?.map((c) => <GroupBuyCard key={c.id} campaign={c} onChange={() => void load()} />)}
     </div>
   );
 };

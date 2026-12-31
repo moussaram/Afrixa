@@ -31,7 +31,7 @@ const MyShop = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [showAddForm, setShowAddForm] = useState(false);
-  const [groupBuyProduct, setGroupBuyProduct] = useState<{name: string; price: number; currency: string} | null>(null);
+  const [groupBuyProduct, setGroupBuyProduct] = useState<{id: string; name: string; price: number} | null>(null);
   const [products, setProducts] = useState<ShopProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -233,7 +233,7 @@ const MyShop = () => {
                     <Edit className="w-4 h-4 text-muted-foreground" />
                   </button>
                   <button
-                    onClick={() => setGroupBuyProduct({ name: product.name, price: product.price, currency: product.currency })}
+                    onClick={() => setGroupBuyProduct({ id: product.id, name: product.name, price: product.price })}
                     className="p-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 transition-colors"
                     title="Créer un Group Buy"
                   >
@@ -342,9 +342,9 @@ const MyShop = () => {
       {/* Group Buy creation form */}
       {groupBuyProduct && (
         <CreateGroupBuyForm
+          productId={groupBuyProduct.id}
           productName={groupBuyProduct.name}
           productPrice={groupBuyProduct.price}
-          currency={groupBuyProduct.currency}
           onClose={() => setGroupBuyProduct(null)}
         />
       )}

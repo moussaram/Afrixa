@@ -216,3 +216,11 @@ from public.creator_earnings e
 where e.type in ('gift_received','tip_received') and e.created_at < '2026-12-31'
 group by e.user_id order by 2 desc;
 ```
+
+## Achat groupé
+
+- Migration `20261231200000_group_campaigns.sql` (activer `pg_cron` avant, pour la clôture chaque minute), puis redéployer `fedapay-webhook` et `release-escrow`.
+- Le participant paie à l'inscription. La campagne réussit dès qu'elle est complète, ou à l'échéance (+ 15 min) si le minimum de paiements est atteint ; sinon tout le monde est remboursé.
+- Le vendeur ne peut préparer une commande qu'après la réussite.
+- Remboursements : virement automatique vers le Mobile Money du participant quand `FEDAPAY_PAYOUTS_ENABLED=true`, au passage de `release-escrow` (planifier toutes les 10 minutes). En cas d'échec, le modérateur rembourse depuis FedaPay. Ne pas rembourser à la main un virement en cours.
+- Les frais FedaPay d'une campagne échouée sont à la charge de la plateforme.

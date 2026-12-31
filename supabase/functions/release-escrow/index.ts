@@ -1,6 +1,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { orderColumns, payOrder } from '../_shared/payout.ts';
+import { payGroupRefunds } from '../_shared/refunds.ts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -9,12 +10,19 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 // Tache planifiee : confirme les commandes expirees, puis paie les vendeurs.
 const runScheduled = async (admin: ReturnType<typeof createClient>) => {
+  // Secours si pg_cron n'est pas planifie pour la cloture des achats groupes.
+  const { error: closeError } = await admin.rpc('close_group_campaigns');
+  if (closeError) console.error('Campaign closing failed', closeError);
   const { data: summary, error } = await admin.rpc('auto_confirm_orders');
   if (error) throw error;
   // Bonus de vues de la semaine passee (sans effet si deja calcule).
   const { data: views, error: viewsError } = await admin.rpc('run_view_earnings');
   if (viewsError) console.error('View earnings run failed', viewsError);
   if (Deno.env.get('FEDAPAY_PAYOUTS_ENABLED') !== 'true') return json({ summary, views, payouts: 'disabled' });
+  const refunds = await payGroupRefunds(admin).catch((refundError) => {
+    console.error('Group refunds run failed', refundError);
+    return null;
+  });
   const { data: orders, error: claimError } = await admin.rpc('claim_orders_awaiting_payout', { p_limit: 10 });
   if (claimError) throw claimError;
   const results: unknown[] = [];
@@ -28,7 +36,7 @@ const runScheduled = async (admin: ReturnType<typeof createClient>) => {
       results.push({ order_id: order.id, error: 'payout_processing_failed' });
     }
   }
-  return json({ summary, results });
+  return json({ summary, refunds, results });
 };
 
 Deno.serve(async (req) => {

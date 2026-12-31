@@ -225,7 +225,28 @@ Deno.serve(async (req) => {
         .eq('fedapay_transfer_id', objectId)
         .maybeSingle();
       if (payoutError) throw payoutError;
-      if (!payout) return json({ received: true, ignored: true });
+      if (!payout) {
+        // Remboursement d'un participant a un achat groupe.
+        const { data: refund, error: refundError } = await admin.from('order_refunds')
+          .select('order_id, amount').eq('fedapay_transfer_id', objectId).maybeSingle();
+        if (refundError) throw refundError;
+        if (!refund) return json({ received: true, ignored: true });
+        const refundPayout = getFedaPayEntity(await fedapayRequest(`/payouts/${encodeURIComponent(objectId)}`));
+        if (String(refundPayout?.id) !== objectId || Number(refundPayout?.amount) !== Number(refund.amount)
+          || currencyIso(refundPayout?.currency) !== 'XOF') {
+          return json({ received: true, rejected: true });
+        }
+        const refundStatus = String(refundPayout?.status ?? '').toLowerCase();
+        if (refundStatus === 'sent') {
+          const { error } = await admin.rpc('complete_group_refund', { p_order_id: refund.order_id });
+          if (error) throw error;
+        } else if (refundStatus === 'failed') {
+          const { error } = await admin.from('order_refunds').update({ status: 'failed' })
+            .eq('order_id', refund.order_id).eq('status', 'processing');
+          if (error) throw error;
+        }
+        return json({ received: true, processed: true });
+      }
       const providerResponse = await fedapayRequest(`/payouts/${encodeURIComponent(objectId)}`);
       const providerPayout = getFedaPayEntity(providerResponse);
       const status = String(providerPayout?.status ?? '').toLowerCase();
