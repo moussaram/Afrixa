@@ -107,6 +107,16 @@ Deno.serve(async (req) => {
         }
 
         const coinStatus = String(coinPayment?.status ?? '').toLowerCase();
+        if (coinStatus === 'refunded' && coinPurchase.status === 'completed') {
+          // Paiement rembourse par FedaPay : les coins sont repris (dans la limite du solde restant).
+          const { error: refundError } = await admin.rpc('refund_coin_purchase', {
+            p_purchase_id: coinPurchase.id,
+            p_idempotency_key: `coin_refund:${coinPurchase.id}`,
+          });
+          if (refundError) throw refundError;
+          return json({ received: true, processed: true });
+        }
+
         if (coinStatus === 'approved') {
           const { error: settleError } = await admin.rpc('settle_coin_purchase', {
             p_purchase_id: coinPurchase.id,
@@ -149,6 +159,25 @@ Deno.serve(async (req) => {
       }
 
       const providerStatus = String(payment?.status ?? '').toLowerCase();
+      if (providerStatus === 'refunded' && tx.status === 'successful') {
+        // Un versement deja parti ne peut pas etre repris automatiquement : un moderateur verifie.
+        const { data: paid, error: paidError } = await admin.from('seller_payouts')
+          .select('id').eq('order_id', order.id).in('status', ['processing', 'envoye']).maybeSingle();
+        if (paidError) throw paidError;
+        if (paid) {
+          const { error } = await admin.from('seller_payouts').update({ needs_review: true }).eq('id', paid.id);
+          if (error) throw error;
+        } else {
+          const { error: cancelError } = await admin.from('orders')
+            .update({ status: 'annulee', cancel_reason: 'Paiement rembourse par FedaPay' }).eq('id', order.id);
+          if (cancelError) throw cancelError;
+          const { error: flagError } = await admin.from('orders')
+            .update({ refund_status: 'rembourse' }).eq('id', order.id);
+          if (flagError) throw flagError;
+        }
+        return json({ received: true, processed: true });
+      }
+
       if (providerStatus === 'approved') {
         if (['initiated', 'creating', 'pending'].includes(tx.status)) {
           const { error: updateTxError } = await admin.from('payment_transactions')
@@ -196,7 +225,28 @@ Deno.serve(async (req) => {
         .eq('fedapay_transfer_id', objectId)
         .maybeSingle();
       if (payoutError) throw payoutError;
-      if (!payout) return json({ received: true, ignored: true });
+      if (!payout) {
+        // Remboursement d'un participant a un achat groupe.
+        const { data: refund, error: refundError } = await admin.from('order_refunds')
+          .select('order_id, amount').eq('fedapay_transfer_id', objectId).maybeSingle();
+        if (refundError) throw refundError;
+        if (!refund) return json({ received: true, ignored: true });
+        const refundPayout = getFedaPayEntity(await fedapayRequest(`/payouts/${encodeURIComponent(objectId)}`));
+        if (String(refundPayout?.id) !== objectId || Number(refundPayout?.amount) !== Number(refund.amount)
+          || currencyIso(refundPayout?.currency) !== 'XOF') {
+          return json({ received: true, rejected: true });
+        }
+        const refundStatus = String(refundPayout?.status ?? '').toLowerCase();
+        if (refundStatus === 'sent') {
+          const { error } = await admin.rpc('complete_group_refund', { p_order_id: refund.order_id });
+          if (error) throw error;
+        } else if (refundStatus === 'failed') {
+          const { error } = await admin.from('order_refunds').update({ status: 'failed' })
+            .eq('order_id', refund.order_id).eq('status', 'processing');
+          if (error) throw error;
+        }
+        return json({ received: true, processed: true });
+      }
       const providerResponse = await fedapayRequest(`/payouts/${encodeURIComponent(objectId)}`);
       const providerPayout = getFedaPayEntity(providerResponse);
       const status = String(providerPayout?.status ?? '').toLowerCase();
@@ -204,6 +254,13 @@ Deno.serve(async (req) => {
         || currencyIso(providerPayout?.currency) !== 'XOF') {
         console.error('FedaPay payout event does not match local payout', { payoutId: payout.id });
         return json({ received: true, rejected: true });
+      }
+      // Argent envoye alors que le versement etait annule ici (ou l'inverse) : verification humaine.
+      if ((status === 'sent' && payout.status === 'echec') || (status === 'failed' && payout.status === 'envoye')) {
+        const { error } = await admin.from('seller_payouts').update({ needs_review: true }).eq('id', payout.id);
+        if (error) throw error;
+        console.error('Payout state conflict', { payoutId: payout.id, provider: status });
+        return json({ received: true, flagged: true });
       }
       if (status === 'sent') {
         const { error: payoutUpdateError } = await admin.from('seller_payouts')

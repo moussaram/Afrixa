@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatTimeAgo } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import { Heart, MessageCircle, UserPlus, AtSign, Check, Bell } from 'lucide-react';
+import { Heart, MessageCircle, UserPlus, AtSign, Check, Bell, Phone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -25,6 +25,10 @@ const getNotificationIcon = (type: string) => {
       return <MessageCircle className="w-4 h-4 text-accent" />;
     case 'follow':
       return <UserPlus className="w-4 h-4 text-primary" />;
+    case 'message':
+      return <MessageCircle className="w-4 h-4 text-primary" />;
+    case 'call':
+      return <Phone className="w-4 h-4 text-primary" />;
     case 'mention':
       return <AtSign className="w-4 h-4 text-secondary" />;
     default:
@@ -122,7 +126,8 @@ const Notifications = () => {
                 )}
                 onClick={() => {
                   markRead(notification.id);
-                  if (notification.type === 'follow') navigate(`/user/${notification.user.id}`);
+                  if (notification.link) navigate(notification.link);
+                  else if (notification.type === 'follow') navigate(`/user/${notification.user.id}`);
                 }}
               >
                 {/* User avatar with icon overlay */}

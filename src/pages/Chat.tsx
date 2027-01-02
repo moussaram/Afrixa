@@ -1,19 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  ArrowLeft,
-  Phone,
-  Video,
-  MoreVertical,
-  ChevronDown,
-  Check,
-  CheckCheck,
-  Trash2,
-  Send,
-  Smile,
-} from 'lucide-react';
+import { ArrowLeft, Phone, Video, MoreVertical, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -23,12 +11,17 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/useAuth';
-import { useChatMessages } from '@/hooks/useChatMessages';
+import { useChatMessages, type MessageRow } from '@/hooks/useChatMessages';
+import { MessageBubble } from '@/components/chat/MessageBubble';
+import { ChatInput } from '@/components/chat/ChatInput';
+import { BlockUserDialog } from '@/components/chat/BlockUserDialog';
+import { ReportUserDialog } from '@/components/chat/ReportUserDialog';
+import { useCalls } from '@/components/calls/callContext';
+import { blockUser, unblockUser } from '@/lib/security';
 import { useTypingIndicator } from '@/hooks/useTypingIndicator';
 import { useUserPresence, usePresenceHeartbeat } from '@/hooks/usePresence';
 import { ErrorWithRetry } from '@/components/common/ErrorWithRetry';
-import { cn } from '@/lib/utils';
-import { toast } from '@/hooks/use-toast';
+import { toast } from 'sonner';
 
 interface OtherProfile {
   user_id: string;
@@ -37,9 +30,6 @@ interface OtherProfile {
   nom: string | null;
   avatar_url: string | null;
 }
-
-const formatTime = (iso: string) =>
-  new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 const formatLastSeen = (iso: string | null) => {
   if (!iso) return 'Hors ligne';
@@ -59,10 +49,13 @@ const Chat = () => {
   const [other, setOther] = useState<OtherProfile | null>(null);
   const [convError, setConvError] = useState<string | null>(null);
   const [convLoading, setConvLoading] = useState(true);
-  const [input, setInput] = useState('');
+  const [blocks, setBlocks] = useState({ i_blocked: false, blocked_me: false });
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { startCall } = useCalls();
 
-  const { messages, loading, error, sendMessage, deleteMessage, markAsRead } =
+  const { messages, loading, error, sendText, sendMedia, deleteMessage, markAsRead, refetch } =
     useChatMessages(conversationId);
   const presence = useUserPresence(other?.user_id);
   const { otherIsTyping, onInputChange, setTyping } = useTypingIndicator(
@@ -89,7 +82,7 @@ const Chat = () => {
       }
       const otherId = conv.participant_1 === user.id ? conv.participant_2 : conv.participant_1;
       const { data: prof } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('user_id, username, prenom, nom, avatar_url')
         .eq('user_id', otherId)
         .maybeSingle();
@@ -102,30 +95,44 @@ const Chat = () => {
     };
   }, [conversationId, user]);
 
-  // Auto-scroll on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, otherIsTyping]);
+  }, [messages.length, otherIsTyping]);
 
-  // Mark as read when entering / when new messages arrive
+  // Lu seulement quand l'ecran est reellement visible.
   useEffect(() => {
-    if (!loading && messages.length > 0) markAsRead();
+    if (loading || messages.length === 0) return;
+    const read = () => void markAsRead();
+    read();
+    document.addEventListener('visibilitychange', read);
+    return () => document.removeEventListener('visibilitychange', read);
   }, [loading, messages.length, markAsRead]);
 
-  const handleSend = async () => {
-    const text = input.trim();
-    if (!text) return;
-    setInput('');
-    setTyping(false);
-    await sendMessage(text, 'text');
-  };
+  const otherId = other?.user_id;
+  const loadBlocks = useCallback(async () => {
+    if (!otherId) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data } = await (supabase as any).rpc('block_status', { p_other: otherId });
+    if (data?.[0]) setBlocks(data[0]);
+  }, [otherId]);
+  useEffect(() => { void loadBlocks(); }, [loadBlocks]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
+  const run = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch (actionError) {
+      toast.error(actionError instanceof Error ? actionError.message : 'Action impossible');
     }
   };
+
+  const setBlocked = (blocked: boolean) => run(async () => {
+    if (!user || !otherId) return;
+    await (blocked ? blockUser : unblockUser)(user.id, otherId);
+    await loadBlocks();
+  });
+
+  const remove = (message: MessageRow, forEveryone: boolean) => run(() => deleteMessage(message, forEveryone));
+  const unavailable = blocks.i_blocked || blocks.blocked_me;
 
   const name = other?.username || other?.prenom || 'Utilisateur';
 
@@ -182,23 +189,29 @@ const Chat = () => {
           </button>
 
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon" className="text-primary"
-              onClick={() => toast({ title: 'Bientôt disponible', description: 'Appel vidéo' })}>
+            <Button variant="ghost" size="icon" className="text-primary" aria-label="Appel vidéo"
+              disabled={unavailable} onClick={() => conversationId && startCall(conversationId, 'video')}>
               <Video className="w-6 h-6" />
             </Button>
-            <Button variant="ghost" size="icon" className="text-primary"
-              onClick={() => toast({ title: 'Bientôt disponible', description: 'Appel vocal' })}>
+            <Button variant="ghost" size="icon" className="text-primary" aria-label="Appel audio"
+              disabled={unavailable} onClick={() => conversationId && startCall(conversationId, 'audio')}>
               <Phone className="w-6 h-6" />
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon">
+                <Button variant="ghost" size="icon" aria-label="Options">
                   <MoreVertical className="w-6 h-6" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuItem onClick={() => navigate(`/user/${other.user_id}`)}>
                   Voir le profil
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => (blocks.i_blocked ? setBlocked(false) : setBlockOpen(true))}>
+                  {blocks.i_blocked ? 'Débloquer' : 'Bloquer'}
+                </DropdownMenuItem>
+                <DropdownMenuItem className="text-destructive" onClick={() => setReportOpen(true)}>
+                  Signaler la conversation
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -213,7 +226,7 @@ const Chat = () => {
             <div className="animate-pulse text-muted-foreground text-sm">Chargement...</div>
           </div>
         ) : error ? (
-          <ErrorWithRetry message={error} onRetry={() => window.location.reload()} />
+          <ErrorWithRetry message={error} onRetry={refetch} />
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full px-4 pt-12">
             <Avatar className="w-20 h-20 mb-4">
@@ -226,56 +239,10 @@ const Chat = () => {
             </p>
           </div>
         ) : (
-          messages.map((m, i) => {
-            const isOwn = m.sender_id === user?.id;
-            const prev = messages[i - 1];
-            const showAvatar = !prev || prev.sender_id !== m.sender_id;
-            return (
-              <div
-                key={m.id}
-                className={cn('flex gap-2 px-4 group', isOwn ? 'flex-row-reverse' : 'flex-row')}
-              >
-                {!isOwn && (showAvatar ? (
-                  <Avatar className="w-8 h-8 flex-shrink-0">
-                    <AvatarImage src={other.avatar_url || undefined} alt={name} loading="lazy" />
-                    <AvatarFallback>{name[0]?.toUpperCase() || '?'}</AvatarFallback>
-                  </Avatar>
-                ) : (
-                  <div className="w-8 flex-shrink-0" />
-                ))}
-                <div
-                  className={cn(
-                    'max-w-[70%] rounded-2xl px-4 py-2 relative',
-                    isOwn
-                      ? 'bg-primary text-primary-foreground rounded-br-sm'
-                      : 'bg-muted text-foreground rounded-bl-sm',
-                    m._optimistic && 'opacity-70'
-                  )}
-                >
-                  <p className="text-sm whitespace-pre-wrap break-words">{m.content}</p>
-                  <div className={cn('flex items-center gap-1 mt-1', isOwn ? 'justify-end' : 'justify-start')}>
-                    <span className="text-[10px] opacity-70">{formatTime(m.created_at)}</span>
-                    {isOwn &&
-                      (m._optimistic ? (
-                        <span className="text-[10px] opacity-70">⏳</span>
-                      ) : m.is_read ? (
-                        <CheckCheck className="w-3 h-3 text-accent" />
-                      ) : (
-                        <Check className="w-3 h-3 opacity-70" />
-                      ))}
-                  </div>
-                  {isOwn && !m._optimistic && (
-                    <button
-                      onClick={() => deleteMessage(m.id)}
-                      className="absolute -top-2 -left-7 opacity-0 group-hover:opacity-100 p-1 bg-background border border-border rounded-full transition-opacity"
-                    >
-                      <Trash2 className="w-3 h-3 text-destructive" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })
+          messages.map(message => (
+            <MessageBubble key={message.client_id ?? message.id} message={message}
+              isOwn={message.sender_id === user?.id} onDelete={remove} />
+          ))
         )}
 
         {otherIsTyping && (
@@ -305,32 +272,23 @@ const Chat = () => {
         </Button>
       )}
 
-      {/* Input */}
-      <div className="border-t border-border bg-background">
-        <div className="flex items-center gap-2 p-3">
-          <div className="flex-1 flex items-center gap-2 bg-muted rounded-full px-4 py-2">
-            <Input
-              value={input}
-              onChange={e => {
-                setInput(e.target.value);
-                onInputChange();
-              }}
-              onKeyDown={handleKeyDown}
-              placeholder="Message..."
-              className="border-none bg-transparent p-0 h-auto focus-visible:ring-0"
-            />
-            <Smile className="w-5 h-5 text-muted-foreground" />
-          </div>
-          <Button
-            size="icon"
-            className="flex-shrink-0 rounded-full gradient-primary"
-            disabled={!input.trim()}
-            onClick={handleSend}
-          >
-            <Send className="w-5 h-5" />
-          </Button>
+      {unavailable ? (
+        <div className="border-t border-border p-4 text-center text-sm text-muted-foreground">
+          {blocks.i_blocked
+            ? <button onClick={() => setBlocked(false)} className="text-primary font-semibold">Débloquer pour écrire</button>
+            : 'Tu ne peux plus contacter cette personne.'}
         </div>
-      </div>
+      ) : (
+        <ChatInput
+          onSendText={text => { setTyping(false); void run(() => sendText(text)); }}
+          onSendMedia={(type, file, duration) => void run(() => sendMedia(type, file, duration))}
+          onTyping={onInputChange}
+        />
+      )}
+
+      <BlockUserDialog open={blockOpen} onOpenChange={setBlockOpen} name={name} onConfirm={() => setBlocked(true)} />
+      <ReportUserDialog open={reportOpen} onOpenChange={setReportOpen} name={name}
+        conversationId={conversationId!} onBlock={() => setBlocked(true)} />
     </div>
   );
 };

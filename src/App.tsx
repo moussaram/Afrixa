@@ -10,6 +10,7 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { useAuth } from "@/contexts/useAuth";
+import { CallProvider } from "@/components/calls/CallProvider";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { trackPageView } from "@/lib/firebase/analytics";
 
@@ -100,6 +101,7 @@ const AppContent = () => {
           <Route path="/upload-video" element={<UploadVideo />} />
           <Route path="/search" element={<SearchAdvanced />} />
           <Route path="/sounds" element={<Sounds />} />
+          <Route path="/sounds/:soundId" element={<Sounds />} />
           <Route path="/premium" element={<Premium />} />
           <Route path="/coins" element={<Coins />} />
           <Route path="/ads" element={<AdsManager />} />
@@ -168,7 +170,9 @@ const App = () => {
           {!splashDone && <SplashScreen onFinish={() => setSplashDone(true)} />}
           <BrowserRouter>
             <AuthProvider>
-              <AppContent />
+              <CallProvider>
+                <AppContent />
+              </CallProvider>
               <InstallPrompt />
             </AuthProvider>
           </BrowserRouter>

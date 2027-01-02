@@ -5,3 +5,16 @@ verify_jwt = false
 
 [functions.send-push-notification]
 verify_jwt = false
+
+# L'utilisateur ou le secret de la tache planifiee est verifie dans la fonction.
+[functions.release-escrow]
+verify_jwt = false
+
+[functions.moderate-video]
+verify_jwt = false
+
+[functions.calculate-scores]
+verify_jwt = false
+
+[functions.cleanup-stories]
+verify_jwt = false

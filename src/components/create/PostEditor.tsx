@@ -5,11 +5,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
+import { supabase } from '@/integrations/supabase/client';
+import { getVideoMetadata } from '@/lib/videoCompressor';
+import { sanitizeText } from '@/lib/validation';
+import { createCloudflareUpload, refreshCloudflareVideoStatus, removeFailedCloudflareUpload, uploadVideoWithTus } from '@/lib/cloudflare/streamUpload';
 
 interface PostEditorProps {
   mediaUrl: string | null;
   mediaType: 'video' | 'photo';
-  selectedSound?: { title: string; artist: string } | null;
+  selectedSound?: { id: string; title: string; artist: string | null } | null;
+  soundVolume: number;
   onBack: () => void;
 }
 
@@ -29,7 +34,7 @@ const locationSuggestions = [
   { id: '8', name: 'Douala, Cameroun', flag: '🇨🇲' },
 ];
 
-export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostEditorProps) => {
+export const PostEditor = ({ mediaUrl, mediaType, selectedSound, soundVolume, onBack }: PostEditorProps) => {
   const navigate = useNavigate();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [step, setStep] = useState<Step>('details');
@@ -48,11 +53,13 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
   const [allowDuet, setAllowDuet] = useState(true);
   const [allowStitch, setAllowStitch] = useState(true);
   const [allowDownload, setAllowDownload] = useState(false);
+  const [allowSoundReuse, setAllowSoundReuse] = useState(true);
   
   // Cover/thumbnail
   const [coverIndex, setCoverIndex] = useState(0);
   
   const [isPosting, setIsPosting] = useState(false);
+  const [progress, setProgress] = useState(0);
 
   const maxLength = 2200;
   const remaining = maxLength - description.length;
@@ -75,12 +82,82 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
   );
 
   const handlePost = async () => {
+    if (isPosting) return;
+    if (mediaType !== 'video' || !mediaUrl) {
+      toast.error('La publication de photos n’est pas encore disponible.');
+      return;
+    }
     setIsPosting(true);
     setStep('posting');
-    // Simulate upload
-    await new Promise(r => setTimeout(r, 2500));
-    toast.success('Vidéo publiée avec succès ! 🎉');
-    navigate('/');
+    let session: Awaited<ReturnType<typeof createCloudflareUpload>> | null = null;
+    let transferred = false;
+    try {
+      const blob = await (await fetch(mediaUrl)).blob();
+      const type = blob.type.split(';')[0];
+      if (!['video/mp4', 'video/quicktime', 'video/webm'].includes(type)) {
+        throw new Error('Formats acceptés : MP4, MOV ou WebM.');
+      }
+      if (blob.size > 500 * 1024 * 1024) throw new Error('Taille maximale : 500 Mo.');
+      const file = new File([blob], `video.${type === 'video/quicktime' ? 'mov' : type.split('/')[1]}`, { type });
+      const info = await getVideoMetadata(file);
+      // Tolérance d'une demi-seconde pour le mode 15 s de la caméra.
+      if (!(info.duration >= 14.5 && info.duration <= 600)) {
+        throw new Error('La vidéo doit durer entre 15 secondes et 10 minutes.');
+      }
+      const text = sanitizeText(description).slice(0, maxLength);
+      session = await createCloudflareUpload({
+        file,
+        duration: Math.min(600, Math.max(15, info.duration)),
+        resolution: info.resolution,
+        title: text.slice(0, 120) || `Vidéo du ${new Date().toLocaleDateString('fr-FR')}`,
+        description: text,
+        privacy: visibility === 'friends' ? 'followers' : visibility,
+      });
+      await uploadVideoWithTus(file, session.uploadUrl, setProgress);
+      transferred = true;
+
+      // Colonnes absentes des types générés.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error: optionsError } = await (supabase as any).from('videos').update({
+        location_name: selectedLocation?.name ?? null,
+        allow_duet: allowDuet,
+        allow_stitch: allowStitch,
+        allow_download: allowDownload,
+        comments_disabled: !allowComments,
+        allow_sound_reuse: allowSoundReuse,
+      }).eq('id', session.videoId);
+      if (optionsError) {
+        console.error('Unable to save video options', optionsError);
+        toast.error('La vidéo est envoyée, mais ses réglages n’ont pas été enregistrés.');
+      }
+
+      if (selectedSound) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error: soundError } = await (supabase as any).from('videos')
+          .update({ sound_id: selectedSound.id, sound_volume: soundVolume }).eq('id', session.videoId);
+        if (soundError) toast.error('Ce son n’a pas pu être ajouté à la vidéo.');
+      }
+
+      try {
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          if (await refreshCloudflareVideoStatus(session.videoId) !== 'processing') break;
+          await new Promise(resolve => window.setTimeout(resolve, 3000));
+        }
+      } catch (statusError) {
+        console.error('Unable to check video status', statusError);
+      }
+      toast.success('Vidéo envoyée. Elle sera en ligne après son analyse automatique.');
+      navigate('/');
+    } catch (error) {
+      console.error('Video publication failed', error);
+      if (session && !transferred) {
+        await removeFailedCloudflareUpload(session.videoId)
+          .catch(cleanupError => console.error('Could not remove the failed upload', cleanupError));
+      }
+      toast.error(error instanceof Error ? error.message : 'Échec de l’envoi. Réessayez.');
+      setStep('settings');
+      setIsPosting(false);
+    }
   };
 
   const renderStepIndicator = () => (
@@ -132,7 +209,7 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
         </div>
         <div className="text-center">
           <h2 className="text-xl font-bold text-foreground mb-2">Publication en cours…</h2>
-          <p className="text-muted-foreground text-sm">Votre contenu est en cours d'envoi</p>
+          <p className="text-muted-foreground text-sm">Envoi : {progress} %</p>
         </div>
       </div>
     );
@@ -381,6 +458,7 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
                   { label: 'Commentaires', desc: 'Permettre aux utilisateurs de commenter', icon: MessageCircle, value: allowComments, set: setAllowComments },
                   { label: 'Duo', desc: 'Permettre les vidéos en duo', icon: Share2, value: allowDuet, set: setAllowDuet },
                   { label: 'Stitch', desc: 'Permettre les vidéos stitch', icon: Eye, value: allowStitch, set: setAllowStitch },
+                  { label: 'Réutilisation du son', desc: 'Les autres peuvent utiliser le son original', icon: Music, value: allowSoundReuse, set: setAllowSoundReuse },
                   { label: 'Téléchargement', desc: 'Permettre le téléchargement de la vidéo', icon: Download, value: allowDownload, set: setAllowDownload },
                 ].map(item => (
                   <div key={item.label} className="flex items-center gap-4 p-4">
@@ -429,14 +507,8 @@ export const PostEditor = ({ mediaUrl, mediaType, selectedSound, onBack }: PostE
           </div>
 
           <div className="px-4 pb-6 space-y-3">
-            <Button onClick={handlePost} className="w-full" variant="gradient" size="lg">
-              🚀 Publier maintenant
-            </Button>
-            <Button
-              onClick={() => { toast.info('Brouillon sauvegardé'); navigate('/'); }}
-              variant="outline" className="w-full" size="lg"
-            >
-              Sauvegarder en brouillon
+            <Button onClick={handlePost} disabled={isPosting || mediaType !== 'video'} className="w-full" variant="gradient" size="lg">
+              {mediaType === 'video' ? '🚀 Publier' : 'Publication de photos bientôt disponible'}
             </Button>
           </div>
         </div>

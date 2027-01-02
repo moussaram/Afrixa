@@ -82,9 +82,8 @@ export const shareVideoToAfrixaUser = async (input: {
   const { error } = await supabase.from('messages').insert({
     conversation_id: conversationId,
     sender_id: user.id,
-    type: 'video',
-    content: `Regarde cette vidéo de @${input.authorUsername} sur Afrixa${input.description ? ` : ${input.description.slice(0, 120)}` : ''}`,
-    media_url: url,
+    type: 'text',
+    content: `Regarde cette vidéo de @${input.authorUsername} sur Afrixa${input.description ? ` : ${input.description.slice(0, 120)}` : ''}\n${url}`,
   });
   if (error) throw error;
 

@@ -48,12 +48,24 @@ export const getVideoMetadata = (file: File) =>
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
-    video.onloadedmetadata = () => {
+    const done = () => {
       URL.revokeObjectURL(url);
       resolve({
         duration: video.duration,
         resolution: `${video.videoWidth}x${video.videoHeight}`,
       });
+    };
+    video.onloadedmetadata = () => {
+      if (Number.isFinite(video.duration)) return done();
+      // Les enregistrements WebM de la caméra n'indiquent pas leur durée :
+      // aller à la fin force le navigateur à la calculer.
+      video.ondurationchange = () => {
+        if (Number.isFinite(video.duration)) {
+          video.ondurationchange = null;
+          done();
+        }
+      };
+      video.currentTime = 1e7;
     };
     video.onerror = () => {
       URL.revokeObjectURL(url);

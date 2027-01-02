@@ -37,7 +37,13 @@ Deno.serve(async (req) => {
       .select('id, user_id, cloudflare_uid, cloudflare_status, duration')
       .eq('id', videoId).maybeSingle();
     if (videoError) throw videoError;
-    if (!video || video.user_id !== userId || !videoUidPattern.test(video.cloudflare_uid ?? '')) {
+    // Les moderateurs peuvent aussi rafraichir le statut depuis la file de validation.
+    let allowed = video?.user_id === userId;
+    if (video && !allowed) {
+      const { data: isModerator } = await userClient.rpc('is_moderator');
+      allowed = isModerator === true;
+    }
+    if (!video || !allowed || !videoUidPattern.test(video.cloudflare_uid ?? '')) {
       return json({ error: 'video_not_found' }, 404);
     }
 
@@ -49,7 +55,7 @@ Deno.serve(async (req) => {
       ? 'error'
       : result.readyToStream === true ? 'ready' : 'processing';
     const duration = Number(result.duration);
-    if (state === 'ready' && (!Number.isFinite(duration) || duration < 15 || duration > 600)) {
+    if (state === 'ready' && (!Number.isFinite(duration) || duration < 14.5 || duration > 600)) {
       state = 'error';
     }
     const update: Record<string, unknown> = { cloudflare_status: state };

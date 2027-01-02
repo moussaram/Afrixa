@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
     const description = typeof body?.description === 'string' ? body.description.trim() : '';
     const privacy = body?.privacy;
     if (!Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > maxFileBytes
-      || !['video/mp4', 'video/quicktime'].includes(contentType)
+      || !['video/mp4', 'video/quicktime', 'video/webm'].includes(contentType)
       || !Number.isFinite(duration) || duration < 15 || duration > maxDurationSeconds
       || !/^\d{1,5}x\d{1,5}$/.test(resolution)
       || resolution.split('x').some((dimension: string) => Number(dimension) < 1 || Number(dimension) > 16384)

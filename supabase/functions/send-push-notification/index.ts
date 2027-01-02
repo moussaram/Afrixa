@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data: notification, error: notificationError } = await admin.from('notifications')
-      .select('id, user_id, title, message, is_read')
+      .select('id, user_id, title, message, is_read, type, reference_id')
       .eq('id', record.id)
       .maybeSingle();
     if (notificationError) throw notificationError;
@@ -105,7 +105,12 @@ Deno.serve(async (req) => {
               title: notification.title,
               body: notification.message,
             },
-            data: { url: '/notifications', notification_id: notification.id },
+            data: {
+              url: (notification.type === 'message' || notification.type === 'call') && notification.reference_id
+                ? `/chat/${notification.reference_id}`
+                : '/notifications',
+              notification_id: notification.id,
+            },
           },
         }),
       });

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Plus, Package, TrendingUp, Clock, DollarSign, Edit, Trash2, Flame, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { mockProducts } from '@/data/mockMarketplace';
+import { listOrders, fcfa, type Order } from '@/lib/orders';
+import { VariantManager } from '@/components/marketplace/VariantManager';
 import { formatNumber } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { CreateGroupBuyForm } from '@/components/groupbuy/CreateGroupBuyForm';
@@ -24,18 +25,19 @@ interface ShopProduct {
   sales: number;
   city?: string | null;
   country?: string | null;
-  isLocal?: boolean;
 }
 
 const MyShop = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [showAddForm, setShowAddForm] = useState(false);
-  const [groupBuyProduct, setGroupBuyProduct] = useState<{name: string; price: number; currency: string} | null>(null);
+  const [groupBuyProduct, setGroupBuyProduct] = useState<{id: string; name: string; price: number} | null>(null);
   const [products, setProducts] = useState<ShopProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [sales, setSales] = useState<Order[]>([]);
+  const [variantsOf, setVariantsOf] = useState<string | null>(null);
 
   const [newProduct, setNewProduct] = useState({
     name: '',
@@ -59,38 +61,21 @@ const MyShop = () => {
           .eq('is_active', true)
           .order('created_at', { ascending: false });
         if (error) throw error;
-        if (data && data.length > 0) {
-          setProducts(data.map(p => ({
-            id: p.id,
-            name: p.name,
-            description: p.description,
-            category: p.category,
-            price: p.price,
-            currency: 'FCFA',
-            stock: p.stock ?? 0,
-            imageUrl: (p.images && p.images[0]) || `https://picsum.photos/seed/${p.id}/200`,
-            sales: p.sales_count ?? 0,
-            city: p.city,
-            country: p.country,
-          })));
-          setLoading(false);
-          return;
-        }
+        setProducts((data ?? []).map(p => ({
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          category: p.category,
+          price: p.price,
+          currency: 'FCFA',
+          stock: p.stock ?? 0,
+          imageUrl: (p.images && p.images[0]) || '/placeholder.svg',
+          sales: p.sales_count ?? 0,
+          city: p.city,
+          country: p.country,
+        })));
+        setSales(await listOrders('seller_id', user.id));
       }
-      // Fallback to mock for dev / empty state
-      setProducts(mockProducts.filter(p => p.sellerId === 's1').map(p => ({
-        id: p.id,
-        name: p.name,
-        category: p.category,
-        price: p.price,
-        currency: p.currency,
-        stock: p.stock,
-        imageUrl: p.imageUrl,
-        sales: p.sales,
-        city: p.city,
-        country: p.country,
-        isLocal: true,
-      })));
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : 'Erreur réseau');
     } finally {
@@ -104,10 +89,11 @@ const MyShop = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  const delivered = sales.filter(o => ['livree', 'terminee'].includes(o.status));
   const stats = [
-    { label: 'Ventes du jour', value: '12', icon: TrendingUp, color: 'text-green-400' },
-    { label: 'En attente', value: '3', icon: Clock, color: 'text-amber-400' },
-    { label: 'Revenus total', value: '245K FCFA', icon: DollarSign, color: 'text-primary' },
+    { label: 'Ventes livrées', value: String(delivered.length), icon: TrendingUp, color: 'text-green-400' },
+    { label: 'À préparer', value: String(sales.filter(o => o.status === 'payee').length), icon: Clock, color: 'text-amber-400' },
+    { label: 'Revenus total', value: fcfa(delivered.reduce((sum, o) => sum + o.seller_amount, 0)), icon: DollarSign, color: 'text-primary' },
   ];
 
   const handleSubmit = async () => {
@@ -115,48 +101,35 @@ const MyShop = () => {
       toast.error('Nom et prix sont obligatoires');
       return;
     }
+    if (!user) {
+      toast.error('Connecte-toi pour publier un produit');
+      return;
+    }
     setSubmitting(true);
     try {
-      if (user) {
-        const { data, error } = await supabase.from('products').insert({
-          seller_id: user.id,
-          name: newProduct.name.trim(),
-          description: newProduct.description.trim() || null,
-          category: newProduct.category,
-          price: parseInt(newProduct.price, 10),
-          stock: parseInt(newProduct.stock || '0', 10),
-          city: newProduct.city || null,
-          country: newProduct.country || null,
-        }).select().single();
-        if (error) throw error;
-        if (data) {
-          setProducts(prev => [{
-            id: data.id,
-            name: data.name,
-            category: data.category,
-            price: data.price,
-            currency: 'FCFA',
-            stock: data.stock ?? 0,
-            imageUrl: `https://picsum.photos/seed/${data.id}/200`,
-            sales: 0,
-            city: data.city,
-            country: data.country,
-          }, ...prev]);
-        }
-      } else {
-        // Local optimistic add
+      const { data, error } = await supabase.from('products').insert({
+        seller_id: user.id,
+        name: newProduct.name.trim(),
+        description: newProduct.description.trim() || null,
+        category: newProduct.category,
+        price: parseInt(newProduct.price, 10),
+        stock: parseInt(newProduct.stock || '0', 10),
+        city: newProduct.city || null,
+        country: newProduct.country || null,
+      }).select().single();
+      if (error) throw error;
+      if (data) {
         setProducts(prev => [{
-          id: `local-${Date.now()}`,
-          name: newProduct.name,
-          category: newProduct.category,
-          price: parseInt(newProduct.price, 10),
+          id: data.id,
+          name: data.name,
+          category: data.category,
+          price: data.price,
           currency: 'FCFA',
-          stock: parseInt(newProduct.stock || '0', 10),
-          imageUrl: `https://picsum.photos/seed/${Date.now()}/200`,
+          stock: data.stock ?? 0,
+          imageUrl: '/placeholder.svg',
           sales: 0,
-          city: newProduct.city,
-          country: newProduct.country,
-          isLocal: true,
+          city: data.city,
+          country: data.country,
         }, ...prev]);
       }
       toast.success('✅ Produit publié !');
@@ -171,7 +144,7 @@ const MyShop = () => {
 
   const handleDelete = async (product: ShopProduct) => {
     if (!confirm(`Supprimer "${product.name}" ?`)) return;
-    if (user && !product.isLocal) {
+    if (user) {
       const { error } = await supabase
         .from('products')
         .update({ is_active: false })
@@ -237,7 +210,7 @@ const MyShop = () => {
         ) : (
           <div className="space-y-3">
             {products.map(product => (
-              <div key={product.id} className="flex gap-3 p-3 rounded-2xl bg-card/30 border border-border/20">
+              <div key={product.id} className="flex flex-wrap gap-3 p-3 rounded-2xl bg-card/30 border border-border/20">
                 <img
                   src={product.imageUrl}
                   alt={product.name}
@@ -253,13 +226,14 @@ const MyShop = () => {
                     <span className="text-xs text-muted-foreground">Stock: {product.stock}</span>
                     <span className="text-xs text-muted-foreground">{formatNumber(product.sales)} vendus</span>
                   </div>
+                  <button onClick={() => setVariantsOf(variantsOf === product.id ? null : product.id)} className="mt-1 text-xs font-semibold text-primary">Variantes (tailles, couleurs)</button>
                 </div>
                 <div className="flex flex-col gap-2">
                   <button className="p-2 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors">
                     <Edit className="w-4 h-4 text-muted-foreground" />
                   </button>
                   <button
-                    onClick={() => setGroupBuyProduct({ name: product.name, price: product.price, currency: product.currency })}
+                    onClick={() => setGroupBuyProduct({ id: product.id, name: product.name, price: product.price })}
                     className="p-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 transition-colors"
                     title="Créer un Group Buy"
                   >
@@ -272,6 +246,7 @@ const MyShop = () => {
                     <Trash2 className="w-4 h-4 text-destructive" />
                   </button>
                 </div>
+                {variantsOf === product.id && <VariantManager productId={product.id} />}
               </div>
             ))}
           </div>
@@ -367,9 +342,9 @@ const MyShop = () => {
       {/* Group Buy creation form */}
       {groupBuyProduct && (
         <CreateGroupBuyForm
+          productId={groupBuyProduct.id}
           productName={groupBuyProduct.name}
           productPrice={groupBuyProduct.price}
-          currency={groupBuyProduct.currency}
           onClose={() => setGroupBuyProduct(null)}
         />
       )}

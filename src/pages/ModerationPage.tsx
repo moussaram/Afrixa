@@ -7,6 +7,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/useAuth';
+import { VideoReviewQueue } from '@/components/moderation/VideoReviewQueue';
+import { OrderArbitration } from '@/components/moderation/OrderArbitration';
+import { BlockedPayouts } from '@/components/moderation/BlockedPayouts';
+import { SoundReview } from '@/components/moderation/SoundReview';
+import { ReportEvidence } from '@/components/moderation/ReportEvidence';
 
 type Report = {
   id: string;
@@ -134,6 +139,13 @@ const ModerationPage = () => {
         </Button>
       </div>
 
+      {allowed && <VideoReviewQueue />}
+      {allowed && <OrderArbitration />}
+      {allowed && <BlockedPayouts />}
+      {allowed && <SoundReview />}
+
+      <h2 className="mt-6 text-lg font-bold">Signalements</h2>
+
       <div className="mt-4 flex flex-wrap gap-2">
         {[
           ['pending', 'En attente'],
@@ -187,6 +199,9 @@ const ModerationPage = () => {
             </div>
 
             <p className="mt-2 text-sm">{report.reason}</p>
+            {report.content_type === 'conversation' && (
+              <ReportEvidence reportId={report.id} targetId={report.target_user_id} />
+            )}
             {report.description && (
               <p className="text-xs text-muted-foreground">{report.description}</p>
             )}

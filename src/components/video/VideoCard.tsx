@@ -8,6 +8,7 @@ import { SharePanel } from './SharePanel';
 import { ProductBottomSheet } from '@/components/marketplace/ProductBottomSheet';
 import { useSocialInteractions, useFollow } from '@/hooks/useSocialInteractions';
 import { useAuth } from '@/contexts/useAuth';
+import { useVideoSound } from '@/hooks/useVideoSound';
 import { useNavigate } from 'react-router-dom';
 import { currentUser } from '@/data/mockData';
 import { CreatorBadge } from '@/components/creators/CreatorBadge';
@@ -66,6 +67,11 @@ export const VideoCard = ({
   const seekFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const sound = useVideoSound(video.id, videoRef, isActive);
+  const soundLabel = sound
+    ? `${sound.blocked ? 'Son retiré' : sound.title} - ${sound.artist ?? ''}`
+    : `${video.music.title} - ${video.music.artist}`;
+  const openSound = () => { if (sound && !sound.blocked) navigate(`/sounds/${sound.id}`); };
 
   const saveWatchProgress = useCallback((force = false) => {
     const element = videoRef.current;
@@ -351,19 +357,19 @@ export const VideoCard = ({
         </div>
 
         {/* Music info */}
-        <div className="flex items-center gap-2">
+        <button type="button" onClick={openSound} className="flex w-full items-center gap-2 text-left">
           <Music className="w-4 h-4 text-foreground" />
           <div className="overflow-hidden flex-1">
             <div className="animate-marquee whitespace-nowrap">
               <span className="text-sm text-foreground">
-                {video.music.title} - {video.music.artist}
+                {soundLabel}
               </span>
               <span className="mx-8 text-sm text-foreground">
-                {video.music.title} - {video.music.artist}
+                {soundLabel}
               </span>
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Right side actions */}
@@ -376,10 +382,12 @@ export const VideoCard = ({
               isPlaying && 'animate-spin-slow'
             )}
           >
-            <img loading="lazy" src={video.music.coverUrl} alt="Music" className="w-full h-full object-cover" />
+            {video.music.coverUrl
+              ? <img loading="lazy" src={video.music.coverUrl} alt="" className="w-full h-full object-cover" />
+              : <button type="button" onClick={openSound} aria-label="Voir le son" className="w-full h-full flex items-center justify-center bg-muted"><Music className="w-5 h-5 text-foreground" /></button>}
           </div>
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-4 h-4 rounded-full bg-background" />
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className={cn('w-4 h-4 rounded-full bg-background', !video.music.coverUrl && 'hidden')} />
           </div>
         </div>
 

@@ -11,6 +11,7 @@ import {
   maskPhone,
   type CommissionType,
 } from '@/lib/fedapay';
+import { db, orderAction } from '@/lib/orders';
 import { getFriendlyTransactionError } from '@/lib/transactionErrors';
 
 interface PaymentProduct {
@@ -48,15 +49,25 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
   const [operator, setOperator] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
   const [processing, setProcessing] = useState(false);
-  const [orderId, setOrderId] = useState('');
   const [orderRef, setOrderRef] = useState(() => generateOrderRef());
   const [buyerEmail, setBuyerEmail] = useState('');
 
-  const unit = customPrice ?? product.price;
+  const [variants, setVariants] = useState<{ id: string; label: string; price: number | null; stock: number }[]>([]);
+  const [variantId, setVariantId] = useState('');
+  const variant = variants.find(v => v.id === variantId);
+
+  const unit = customPrice ?? variant?.price ?? product.price;
   const total = unit * quantity;
   const currency = product.currency ?? 'XOF';
   const { commissionAmount, sellerAmount, rate } = calculateSplit(total, commissionType);
   const selectedOp = operators.find(o => o.id === operator);
+
+  useEffect(() => {
+    if (!product.id) return;
+    db.from('product_variants').select('id, label, price, stock')
+      .eq('product_id', product.id).eq('is_active', true).order('created_at')
+      .then(({ data }: { data: typeof variants | null }) => setVariants(data ?? []));
+  }, [product.id]);
 
   useEffect(() => {
     let active = true;
@@ -101,6 +112,7 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
     setProcessing(true);
     setStep(4);
 
+    let createdOrderId = '';
     try {
       const { data: { user }, error: authError } = await supabase.auth.getUser();
       if (authError || !user) throw new Error('Connectez-vous pour effectuer le paiement');
@@ -112,12 +124,13 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
       }
 
       // 1. Create order
-      const { data: order, error: orderErr } = await supabase
+      const { data: order, error: orderErr } = await db
         .from('orders')
         .insert({
           buyer_id: user.id,
           seller_id: product.sellerId,
           product_id: product.id,
+          variant_id: variantId || null,
           product_name: product.name,
           product_image: product.imageUrl,
           quantity,
@@ -139,7 +152,7 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
         .single();
 
       if (orderErr) throw orderErr;
-      setOrderId(order.id);
+      createdOrderId = order.id;
 
       // 2. Create payment_transactions row
       const { error: transactionError } = await supabase.from('payment_transactions').insert({
@@ -160,6 +173,11 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
       window.location.assign(checkout.checkoutUrl);
     } catch (e) {
       console.error(e);
+      // Libere le stock reserve et prepare une nouvelle reference pour le prochain essai.
+      if (createdOrderId) {
+        await orderAction(createdOrderId, 'cancel', 'Ouverture du paiement impossible').catch(() => {});
+        setOrderRef(generateOrderRef());
+      }
       toast.error(getFriendlyTransactionError(e));
       setProcessing(false);
       setStep(3);
@@ -214,6 +232,18 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
                 </div>
               </div>
 
+              {variants.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {variants.map(v => (
+                    <button key={v.id} disabled={v.stock < 1} onClick={() => { setVariantId(v.id); setQuantity(1); }}
+                      className={cn('px-3 py-2 rounded-xl border text-sm disabled:opacity-40',
+                        variantId === v.id ? 'border-primary text-primary' : 'border-border/30 text-foreground')}>
+                      {v.label}{v.stock < 1 ? ' (épuisé)' : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="flex items-center justify-between p-4 rounded-2xl bg-[#0A0A0F] border border-border/20">
                 <span className="text-sm font-medium text-foreground">Quantité</span>
                 <div className="flex items-center gap-3">
@@ -221,7 +251,7 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
                     <Minus className="w-4 h-4 text-foreground" />
                   </button>
                   <span className="text-lg font-bold w-8 text-center text-foreground">{quantity}</span>
-                  <button onClick={() => setQuantity(quantity + 1)} className="w-8 h-8 rounded-full gradient-primary flex items-center justify-center">
+                  <button onClick={() => setQuantity(variant ? Math.min(variant.stock, quantity + 1) : quantity + 1)} className="w-8 h-8 rounded-full gradient-primary flex items-center justify-center">
                     <Plus className="w-4 h-4 text-primary-foreground" />
                   </button>
                 </div>
@@ -257,7 +287,7 @@ export const AfrixaPayment = ({ product, onClose, customPrice, commissionType = 
                   className="w-full pl-12 pr-4 py-3 rounded-xl bg-[#0A0A0F] border border-border/20 text-foreground placeholder:text-muted-foreground text-sm min-h-[60px] resize-none focus:border-primary" />
               </div>
 
-              <button onClick={() => address.length >= 5 ? setStep(2) : toast.error('Adresse requise')}
+              <button onClick={() => variants.length > 0 && !variant ? toast.error('Choisissez une variante') : address.length >= 5 ? setStep(2) : toast.error('Adresse requise')}
                 className="w-full py-3.5 rounded-xl gradient-primary text-primary-foreground font-semibold text-sm">
                 Continuer →
               </button>

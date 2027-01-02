@@ -143,3 +143,84 @@ npm run cf:deploy
 - Les clés secrètes ne sont jamais exposées dans le client.
 - Les tables Supabase utilisent RLS.
 - L'interface reste en français et les prix locaux sont affichés en FCFA.
+
+## Modération automatique des vidéos (Gemini sur Google Cloud)
+
+La fonction `moderate-video` analyse chaque vidéo (images, son, titre, description) avant publication : acceptée, refusée, ou envoyée à un modérateur en cas de doute (`/moderation`). En cas d'erreur, rien n'est publié.
+
+1. Google Cloud : activer la facturation, l'API Vertex AI et Cloud Storage ; créer un bucket **privé** (avec une règle de suppression après 1 jour) et un compte de service ayant les rôles « Vertex AI User » et « Storage Object Admin » sur ce bucket.
+2. Secrets Edge Functions : `GOOGLE_SERVICE_ACCOUNT_JSON`, `MODERATION_GCS_BUCKET`, `MODERATION_CRON_SECRET` (chaîne aléatoire), et en option `GEMINI_MODEL` (défaut `gemini-3.8-flash`).
+3. Appliquer les migrations puis déployer `moderate-video`.
+4. Planifier l'appel chaque minute (SQL Editor, après activation de `pg_cron` et `pg_net`) :
+
+```sql
+select cron.schedule('moderate-videos', '* * * * *', $$
+  select net.http_post(
+    url := 'https://<project-ref>.supabase.co/functions/v1/moderate-video',
+    headers := '{"x-afrixa-cron-secret": "<MODERATION_CRON_SECRET>"}'::jsonb,
+    timeout_milliseconds := 150000
+  );
+$$);
+```
+
+## Confirmation automatique et paiement du vendeur
+
+5 jours après l'expédition, sans confirmation ni litige, la commande est confirmée automatiquement et le vendeur est payé. L'acheteur reçoit un rappel la veille.
+
+1. Secrets Edge Functions : `ESCROW_CRON_SECRET` (chaîne aléatoire) et `FEDAPAY_PAYOUTS_ENABLED=true` (virements activés sur le compte FedaPay).
+2. Appliquer les migrations et déployer `release-escrow`.
+3. Planifier l'appel chaque heure (`pg_cron` et `pg_net`) :
+
+```sql
+select cron.schedule('release-escrow', '7 * * * *', $$
+  select net.http_post(
+    url := 'https://<project-ref>.supabase.co/functions/v1/release-escrow',
+    headers := '{"x-afrixa-cron-secret": "<ESCROW_CRON_SECRET>"}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+$$);
+```
+
+## Sons
+
+- Base et bucket : migration `20261229140000_sounds.sql` (bucket public `sounds`, 10 Mo, fichiers audio).
+- Analyse automatique des sons envoyés : redéployer la fonction `moderate-video` (un son traité à chaque passage du cron).
+- Un son envoyé n'est visible qu'après approbation. Les sons signalés ou douteux apparaissent dans la page de modération.
+- Toute vidéo publique approuvée sans son reçoit un « Son original » réutilisable si son auteur l'autorise.
+- Limites : l'analyse automatique n'est pas une reconnaissance d'empreinte musicale ; le son choisi est joué avec la vidéo par le lecteur, il n'est pas mixé dans le fichier.
+
+## Messagerie et appels
+
+- Migration `20261230100000_messaging.sql` : statuts envoyé/reçu/lu, suppression, blocage, signalement, appels, bucket privé `chat-media` (25 Mo).
+- Redéployer les fonctions `get-agora-token` (appels, secrets `AGORA_APP_ID` et `AGORA_APP_CERTIFICATE`) et `send-push-notification`.
+- Notifications push : webhook de base de données sur les insertions de `notifications` vers `send-push-notification`, secret `FCM_WEBHOOK_SECRET`.
+- Un appel ne sonne en direct que si l'application est ouverte ; sinon la personne reçoit une notification.
+- Les fichiers de discussion ne passent pas par la modération automatique.
+
+## Chaîne financière
+
+- Migration `20261231100000_finance_hardening.sql`, puis redéployer `fedapay-webhook` et `release-escrow`.
+- Le créateur reçoit 1 FCFA par coin (cadeaux et pourboires). La base refuse tout réglage qui reverserait plus de 80 % du prix du coin le moins cher.
+- Revenus des vues : calculés chaque semaine par la tâche planifiée `release-escrow` (une vue payée une seule fois, 5 vidéos par spectateur et par créateur, comptes créés avant la semaine), disponibles après 7 jours.
+- Retirable = minimum entre le portefeuille et le journal `financial_ledger`.
+- Un versement bloqué se relance depuis la page Modération, après vérification chez FedaPay.
+
+Contrôle des soldes gonflés avant mise en production (SQL, lignes à vérifier à la main) :
+
+```sql
+select w.user_id, w.balance, public.creator_withdrawable(w.user_id) as justifie
+from public.creator_wallet w where w.balance > public.creator_withdrawable(w.user_id);
+
+select e.user_id, sum(e.amount) as cadeaux_ancien_tarif
+from public.creator_earnings e
+where e.type in ('gift_received','tip_received') and e.created_at < '2026-12-31'
+group by e.user_id order by 2 desc;
+```
+
+## Achat groupé
+
+- Migration `20261231200000_group_campaigns.sql` (activer `pg_cron` avant, pour la clôture chaque minute), puis redéployer `fedapay-webhook` et `release-escrow`.
+- Le participant paie à l'inscription. La campagne réussit dès qu'elle est complète, ou à l'échéance (+ 15 min) si le minimum de paiements est atteint ; sinon tout le monde est remboursé.
+- Le vendeur ne peut préparer une commande qu'après la réussite.
+- Remboursements : virement automatique vers le Mobile Money du participant quand `FEDAPAY_PAYOUTS_ENABLED=true`, au passage de `release-escrow` (planifier toutes les 10 minutes). En cas d'échec, le modérateur rembourse depuis FedaPay. Ne pas rembourser à la main un virement en cours.
+- Les frais FedaPay d'une campagne échouée sont à la charge de la plateforme.
