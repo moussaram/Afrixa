@@ -12,3 +12,9 @@ verify_jwt = false
 
 [functions.moderate-video]
 verify_jwt = false
+
+[functions.calculate-scores]
+verify_jwt = false
+
+[functions.cleanup-stories]
+verify_jwt = false
